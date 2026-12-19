@@ -1,0 +1,28 @@
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+# Configure an isolated data directory BEFORE importing the app.
+_TMP_ROOT = Path(tempfile.mkdtemp(prefix="atlas_pytest_"))
+os.environ["ATLAS_DATA_DIR"] = str(_TMP_ROOT / "data")
+os.environ["ATLAS_WEB_ENABLED"] = "0"
+os.environ["OPENCODE_API_KEY"] = ""
+os.environ["ATLAS_MAX_GB"] = "5"
+
+from fastapi.testclient import TestClient  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def pytest_sessionfinish(session, exitstatus):
+    shutil.rmtree(_TMP_ROOT, ignore_errors=True)

@@ -1,0 +1,14 @@
+services:
+  atlas:
+    build: .
+    container_name: atlas
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      ATLAS_DATA_DIR: /app/data
+      ATLAS_MAX_GB: "5"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
