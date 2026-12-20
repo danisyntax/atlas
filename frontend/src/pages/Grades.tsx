@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import {
   ArrowRight, Award, Calendar, Check, ChevronRight, Clock, Info, Loader2, MapPin, RotateCcw, Save,
@@ -102,6 +102,7 @@ function TotalEntry({ unit, disabled, onSaved }: { unit: Grade; disabled: boolea
 
 export default function Grades() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { toast } = useToast()
   const [data, setData] = useState<any | null>(null)
   const [error, setError] = useState('')
@@ -109,6 +110,19 @@ export default function Grades() {
   const [u3Draft, setU3Draft] = useState<Scores>({})
   const [savingU4, setSavingU4] = useState(false)
   const [savingU3, setSavingU3] = useState(false)
+
+  // When navigated from the sidebar (?unit=unit3|unit4), scope to that unit cleanly.
+  // Direct /grades without ?unit= keeps both units visible (preserving existing flows & tests).
+  const urlUnit = searchParams.get('unit')
+  const scope: 'unit3' | 'unit4' | 'both' = urlUnit === 'unit3' || urlUnit === 'unit4' ? urlUnit : 'both'
+  const showU4 = scope === 'both' || scope === 'unit4'
+  const showU3 = scope === 'both' || scope === 'unit3'
+  const setScope = (nextScope: 'unit3' | 'unit4' | 'both') => {
+    const next = new URLSearchParams(searchParams)
+    if (nextScope === 'both') next.delete('unit')
+    else next.set('unit', nextScope)
+    setSearchParams(next, { replace: true })
+  }
 
   const load = useCallback(() => {
     setError('')
@@ -158,21 +172,36 @@ export default function Grades() {
   if (!data || !unit4 || !unit3) return <div className="page"><div className="card card-pad"><div className="empty-state"><Spinner size={22} /><p>Loading grades…</p></div></div></div>
 
   const lostSorted = unit4.total_override != null ? [] : unit4.components.filter((c: any) => c.mark != null).sort((a: any, b: any) => b.lost - a.lost)
+  const visibleSessions = sessions.filter((s: any) => scope === 'both' || s.unit_id === scope)
+  const boundaryUnits = scope === 'unit3' ? [unit3] : scope === 'unit4' ? [unit4] : [unit4, unit3]
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Grades</h1>
-          <p className="page-sub">Just Units 3 and 4. Track your real marks, test what-if scenarios, and see exactly where the Distinction marks are hiding.</p>
+          <h1 className="page-title">{scope === 'both' ? 'Grades' : `${unitLabel(scope)} · Grades`}</h1>
+          <p className="page-sub">
+            {scope === 'unit3'
+              ? 'Unit 3 (31770H) mock marks, Part A & B breakdown and Distinction target (46/66).'
+              : scope === 'unit4'
+                ? 'Unit 4 (31771H) marks, activity what-if sliders and Distinction target (55/68).'
+                : 'Just Units 3 and 4. Track your real marks, test what-if scenarios, and see exactly where the Distinction marks are hiding.'}
+          </p>
         </div>
-        <div className="page-actions">
-          <span className="chip"><Target /> Distinction targets: 55/68 · 46/66</span>
+        <div className="page-actions grades-scope-row">
+          <div className="seg seg-sm" role="group" aria-label="Grades unit view">
+            <button className={cls(scope === 'unit3' && 'active')} onClick={() => setScope('unit3')}><span className="dot unit3" /> Unit 3</button>
+            <button className={cls(scope === 'unit4' && 'active')} onClick={() => setScope('unit4')}><span className="dot unit4" /> Unit 4</button>
+            <button className={cls(scope === 'both' && 'active')} onClick={() => setScope('both')}>Both</button>
+          </div>
+          <span className="chip">
+            <Target /> {scope === 'unit3' ? 'Target D: 46/66' : scope === 'unit4' ? 'Target D: 55/68' : 'Targets: 55/68 · 46/66'}
+          </span>
         </div>
       </div>
 
-      {sessions.length > 0 && <div className="exam-strip card">
-        {sessions.map((s: any) => {
+      {visibleSessions.length > 0 && <div className="exam-strip card">
+        {visibleSessions.map((s: any) => {
           const past = new Date(s.end_iso).getTime() < nowMs
           const next = new Date(s.start_iso).getTime() > nowMs
           return (
@@ -189,8 +218,8 @@ export default function Grades() {
         })}
       </div>}
 
-      <div className="grade-hero-grid">
-        <motion.section className="card grade-hero unit4" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+      <div className={cls('grade-hero-grid', scope !== 'both' && 'single-unit')}>
+        {showU4 && <motion.section className="card grade-hero unit4" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
           <div className="grade-hero-head">
             <div>
               <div className="eyebrow">Unit 4 · 31771H</div>
@@ -209,9 +238,9 @@ export default function Grades() {
           <Progress value={u4Projected ?? 0} max={68} marker={55} height={9} />
           <div className="grade-scale-labels"><span>0</span><span>Pass 27</span><span>Merit 41</span><span>D 55</span><span>68</span></div>
           <TotalEntry unit={unit4} disabled={u4Dirty || savingU4} onSaved={setData} />
-        </motion.section>
+        </motion.section>}
 
-        <motion.section className="card grade-hero unit3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.05 }}>
+        {showU3 && <motion.section className="card grade-hero unit3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.05 }}>
           <div className="grade-hero-head">
             <div>
               <div className="eyebrow">Unit 3 · 31770H</div>
@@ -248,11 +277,11 @@ export default function Grades() {
             <span>{u3Grade ? `Projected grade ${u3Grade}` : 'Add both parts or a total to see your grade.'}</span>
             <button className="btn btn-primary btn-sm" onClick={() => saveBreakdown(unit3)} disabled={!u3Dirty || savingU3}>{savingU3 ? <Loader2 className="spin" /> : <Save />} Save Unit 3 marks</button>
           </div>
-        </motion.section>
+        </motion.section>}
       </div>
 
-      <div className="grades-main-grid">
-        <div className="stack">
+      <div className={cls('grades-main-grid', scope !== 'both' && 'single-unit')}>
+        {showU4 && <div className="stack">
           <section className="card card-pad">
             <div className="card-header">
               <div>
@@ -317,10 +346,10 @@ export default function Grades() {
               })}
             </div>
           </section>
-        </div>
+        </div>}
 
         <aside className="stack">
-          <section className="card card-pad">
+          {showU3 && <section className="card card-pad">
             <div className="card-header"><h2 className="card-title"><Award /> Unit 3 mark map</h2><span className="card-sub">66 marks</span></div>
             <div className="u3-mark-map">
               <div className="u3-part-card purple">
@@ -338,11 +367,11 @@ export default function Grades() {
               <button className="btn btn-secondary btn-sm" onClick={() => navigate('/learn/u3-checkpoint')}>Checkpoint</button>
               <button className="btn btn-secondary btn-sm" onClick={() => navigate('/learn/u3-email')}>Sponsor email</button>
             </div>
-          </section>
+          </section>}
 
           <section className="card card-pad">
             <div className="card-header"><h2 className="card-title"><Sparkles /> Recent boundary history</h2></div>
-            {[unit4, unit3].map((u: any) => (
+            {boundaryUnits.map((u: any) => (
               <div key={u.id} className="boundary-block">
                 <div className="boundary-title"><span className={cls('dot', u.id === 'unit3' ? 'unit3' : 'unit4')} /> {u.short} · {u.max_marks} marks <span className="badge green" style={{ marginLeft: 'auto' }}>Target D {u.target_distinction}</span></div>
                 <table className="boundary-table">
@@ -361,8 +390,8 @@ export default function Grades() {
           <section className="card card-pad next-exam-card">
             <div className="card-header"><h2 className="card-title"><Clock /> Next exam session</h2></div>
             {(() => {
-              const next = sessions.find((s: any) => new Date(s.end_iso).getTime() >= nowMs)
-              if (!next) return <button className="btn btn-secondary btn-sm" onClick={() => navigate('/settings#sessions')}>{sessions.length ? 'Update schedule' : 'Add exam dates'}</button>
+              const next = visibleSessions.find((s: any) => new Date(s.end_iso).getTime() >= nowMs)
+              if (!next) return <button className="btn btn-secondary btn-sm" onClick={() => navigate('/settings#sessions')}>{visibleSessions.length ? 'Update schedule' : 'Add exam dates'}</button>
               const days = Math.max(0, Math.ceil((new Date(next.start_iso).getTime() - nowMs) / 86400000))
               return (
                 <>

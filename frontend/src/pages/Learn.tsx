@@ -3,14 +3,17 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AlertTriangle, ArrowRight, BookOpen, Check, ChevronRight, Clock, FileText, GraduationCap, Layers, Lightbulb, ListChecks, Play, Sparkles, Target } from 'lucide-react'
 import { get } from '../api'
+import { useActiveUnit } from '../unitContext'
 import { ErrorState, LessonIcon, Spinner } from '../components/ui'
 import { cls, unitLabel } from '../utils'
 
 export default function Learn() {
   const navigate = useNavigate()
+  const { activeUnit, unitMeta } = useActiveUnit()
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = searchParams.get('tab') === 'insights' ? 'insights' : 'modules'
-  const unitFilter = ['unit4', 'unit3'].includes(searchParams.get('unit') || '') ? (searchParams.get('unit') as string) : 'all'
+  const urlUnit = searchParams.get('unit')
+  const unitFilter = urlUnit === 'all' ? 'all' : (urlUnit === 'unit3' || urlUnit === 'unit4' ? urlUnit : activeUnit)
   const [lessons, setLessons] = useState<any[] | null>(null)
   const [insights, setInsights] = useState<any[] | null>(null)
   const [error, setError] = useState('')
@@ -34,41 +37,62 @@ export default function Learn() {
 
   const setParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(searchParams)
-    if (!value || value === 'all' || (key === 'tab' && value === 'modules')) next.delete(key)
+    if (!value || (key === 'tab' && value === 'modules')) next.delete(key)
     else next.set(key, value)
     setSearchParams(next, { replace: true })
   }
 
   const filteredLessons = useMemo(() => (lessons || []).filter((l) => unitFilter === 'all' || l.unit_id === unitFilter), [lessons, unitFilter])
   const filteredInsights = useMemo(() => (insights || []).filter((i) => unitFilter === 'all' || i.unit_id === unitFilter), [insights, unitFilter])
-  const completed = (lessons || []).filter((l) => l.completed).length
-  const totalCards = (lessons || []).reduce((n, l) => n + l.cards_total, 0)
-  const doneCards = (lessons || []).reduce((n, l) => n + l.cards_done, 0)
+  const completed = filteredLessons.filter((l) => l.completed).length
+  const totalCards = filteredLessons.reduce((n, l) => n + l.cards_total, 0)
+  const doneCards = filteredLessons.reduce((n, l) => n + l.cards_done, 0)
+  const scopeLabel = unitFilter === 'all' ? 'All units' : unitFilter === 'unit3' ? 'Unit 3' : 'Unit 4'
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Learn</h1>
-          <p className="page-sub">Short, visual modules built from examiner reports and mark-scheme bands — plus every warning examiners keep repeating.</p>
+          <h1 className="page-title">{scopeLabel} · Learn</h1>
+          <p className="page-sub">
+            {unitFilter === 'unit3'
+              ? 'Short visual modules for Part A (PID, Gantt & cost, risk) and Part B (checkpoint report, sponsor email).'
+              : unitFilter === 'unit4'
+                ? 'Short visual modules for flowcharts, pseudocode, test plans, Python and evaluation.'
+                : 'Short, visual modules built from examiner reports and mark-scheme bands — plus every warning examiners keep repeating.'}
+          </p>
         </div>
         <div className="page-actions">
           <span className="chip"><ListChecks /> {doneCards}/{totalCards} cards</span>
-          <span className="chip"><GraduationCap /> {completed}/{lessons?.length ?? 13} modules</span>
+          <span className="chip"><GraduationCap /> {completed}/{filteredLessons.length} modules</span>
         </div>
       </div>
 
-      <div className="learn-focus card">
-        <div className="learn-focus-icon"><Target /></div>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <strong>Exam-first order: flowcharts and test plans are your fastest marks.</strong>
-          <p>Unit 4’s examiner report shows test plans and testing are where learners lose the most. Rebuild those first, then Unit 3 alongside — 60/40 in your daily plan.</p>
+      {unitFilter === 'unit3' ? (
+        <div className="learn-focus card">
+          <div className="learn-focus-icon unit3"><Target /></div>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <strong>Part A (36 marks) &amp; Part B (30 marks): make every detail scenario-specific.</strong>
+            <p>Examiner reports flag SMART objectives, Gantt resources/costs, real risk contingencies and transferable lessons learned as the fastest Distinction marks.</p>
+          </div>
+          <div className="learn-focus-actions">
+            <button className="btn btn-primary btn-sm" onClick={() => navigate('/practice?tab=unit3&task=u3-pid')}><Layers /> PID workspace</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate('/practice?tab=unit3&task=u3-plans')}><ListChecks /> Gantt &amp; cost</button>
+          </div>
         </div>
-        <div className="learn-focus-actions">
-          <button className="btn btn-primary btn-sm" onClick={() => navigate('/practice?tab=flowchart&scenario=solar-quote')}><Layers /> Flowchart builder</button>
-          <button className="btn btn-secondary btn-sm" onClick={() => navigate('/practice?tab=testplan&scenario=solar-quote-testplan')}><ListChecks /> Test Plan lab</button>
+      ) : (
+        <div className="learn-focus card">
+          <div className="learn-focus-icon"><Target /></div>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <strong>Exam-first order: flowcharts and test plans are your fastest marks.</strong>
+            <p>{unitMeta.short === 'Unit 4' ? 'Unit 4’s examiner report shows test plans and testing are where learners lose the most. Rebuild those first.' : 'Examiner reports highlight test plans and flowcharts as the fastest marks in Unit 4.'}</p>
+          </div>
+          <div className="learn-focus-actions">
+            <button className="btn btn-primary btn-sm" onClick={() => navigate('/practice?tab=flowchart&scenario=solar-quote')}><Layers /> Flowchart builder</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate('/practice?tab=testplan&scenario=solar-quote-testplan')}><ListChecks /> Test Plan lab</button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="learn-toolbar">
         <div className="seg">
@@ -76,9 +100,9 @@ export default function Learn() {
           <button className={cls(tab === 'insights' && 'active')} onClick={() => setParam('tab', 'insights')}><Lightbulb /> Examiner insights <span className="seg-count">{filteredInsights.length}</span></button>
         </div>
         <div className="seg">
-          <button className={cls(unitFilter === 'all' && 'active')} onClick={() => setParam('unit', 'all')}>All</button>
-          <button className={cls(unitFilter === 'unit4' && 'active')} onClick={() => setParam('unit', 'unit4')}><span className="dot unit4" /> Unit 4</button>
           <button className={cls(unitFilter === 'unit3' && 'active')} onClick={() => setParam('unit', 'unit3')}><span className="dot unit3" /> Unit 3</button>
+          <button className={cls(unitFilter === 'unit4' && 'active')} onClick={() => setParam('unit', 'unit4')}><span className="dot unit4" /> Unit 4</button>
+          <button className={cls(unitFilter === 'all' && 'active')} onClick={() => setParam('unit', 'all')}>Both</button>
         </div>
       </div>
 

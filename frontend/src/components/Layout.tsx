@@ -10,43 +10,47 @@ import { get, patch } from '../api'
 import { useTheme } from '../theme'
 import { cls, countdownParts, formatDateWithDay, formatTime, plural } from '../utils'
 import { shortcutLabel } from '../platform'
+import { UNIT_META, useActiveUnit, type ActiveUnit } from '../unitContext'
 import UploadModal from './UploadModal'
 import { Modal } from './ui'
 import { useToast } from './toast'
 import type { AIInfo } from './ProviderForm'
+import './unit-tabs.css'
 
-const NAV = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+const UNIT_NAV_PATHS = new Set(['/', '/learn', '/practice', '/review', '/grades'])
+
+const SHARED_NAV = [
   { to: '/library', label: 'Library', icon: Library, badgeKey: 'pending' },
-  { to: '/learn', label: 'Learn', icon: GraduationCap },
-  { to: '/practice', label: 'Practice', icon: Wrench },
-  { to: '/review', label: 'Post-exam review', icon: FileSearch },
   { to: '/tutor', label: 'Tutor', icon: Sparkles },
-  { to: '/grades', label: 'Grades', icon: TrendingUp },
 ]
 
 const PAGE_TITLES: Record<string, string> = {
-  '/': 'Dashboard', '/library': 'Library', '/learn': 'Learn', '/practice': 'Practice',
+  '/': 'Overview', '/library': 'Library', '/learn': 'Learn', '/practice': 'Practice',
   '/review': 'Post-exam review', '/tutor': 'Tutor', '/grades': 'Grades', '/settings': 'Settings',
 }
 
-interface CmdItem { label: string; sub?: string; to: string; icon: React.ComponentType<{ className?: string }>; keywords?: string }
+interface CmdItem { label: string; sub?: string; to: string; unit?: ActiveUnit; icon: React.ComponentType<{ className?: string }>; keywords?: string }
 
 const CMDS: CmdItem[] = [
-  { label: 'Dashboard', sub: 'Today’s plan and countdown', to: '/', icon: LayoutDashboard, keywords: 'home today' },
-  { label: 'Library', sub: 'Files, ZIPs and source packs', to: '/library', icon: Library, keywords: 'upload files sources' },
-  { label: 'Learn', sub: 'Modules and examiner insights', to: '/learn', icon: GraduationCap, keywords: 'lessons revision' },
-  { label: 'Practice home', sub: 'Pick a lab or quick quiz', to: '/practice', icon: Wrench, keywords: 'practice labs hub' },
-  { label: 'Practice · Flowchart builder', sub: 'Build and check a BCS flowchart', to: '/practice?tab=flowchart', icon: Layers, keywords: 'flowchart unit 4' },
-  { label: 'Practice · Test Plan lab', sub: 'Normal, abnormal, extreme tests', to: '/practice?tab=testplan', icon: ClipboardCheck, keywords: 'test plan unit 4' },
-  { label: 'Practice · Python lab', sub: 'Mini IDE with scenario checks', to: '/practice?tab=python', icon: Code2, keywords: 'python code ide' },
-  { label: 'Practice · Unit 3 workspaces', sub: 'PID, Gantt, checkpoint, email', to: '/practice?tab=unit3', icon: ClipboardList, keywords: 'unit 3 pid gantt email' },
-  { label: 'Practice · Exam questions', sub: 'Clean exam sheets + infinite generated papers', to: '/practice?tab=exam', icon: FileQuestion, keywords: 'exam paper scenario generated questions' },
+  { label: 'Switch to Unit 3 workspace', sub: 'Planning & Management (31770H)', to: '/', unit: 'unit3', icon: ClipboardList, keywords: 'unit 3 u3 tab switch project management' },
+  { label: 'Switch to Unit 4 workspace', sub: 'Software Design & Development (31771H)', to: '/', unit: 'unit4', icon: Code2, keywords: 'unit 4 u4 tab switch software design' },
+  { label: 'Overview', sub: 'Active unit plan, score and countdown', to: '/', icon: LayoutDashboard, keywords: 'home today dashboard' },
+  { label: 'Library', sub: 'Files, ZIPs and universal textbooks', to: '/library', icon: Library, keywords: 'upload files sources' },
+  { label: 'Learn · Unit 4', sub: 'Unit 4 modules and examiner insights', to: '/learn?unit=unit4', unit: 'unit4', icon: GraduationCap, keywords: 'lessons revision unit 4' },
+  { label: 'Learn · Unit 3', sub: 'Unit 3 modules and examiner insights', to: '/learn?unit=unit3', unit: 'unit3', icon: GraduationCap, keywords: 'lessons revision unit 3' },
+  { label: 'Practice · Flowchart builder', sub: 'Build and check a BCS flowchart', to: '/practice?tab=flowchart', unit: 'unit4', icon: Layers, keywords: 'flowchart unit 4' },
+  { label: 'Practice · Test Plan lab', sub: 'Normal, abnormal, extreme tests', to: '/practice?tab=testplan', unit: 'unit4', icon: ClipboardCheck, keywords: 'test plan unit 4' },
+  { label: 'Practice · Python lab', sub: 'Mini IDE with scenario checks', to: '/practice?tab=python', unit: 'unit4', icon: Code2, keywords: 'python code ide unit 4' },
+  { label: 'Practice · Exam papers (Unit 4)', sub: '15 past-paper scenarios + generated papers', to: '/practice?tab=exam&unit=unit4', unit: 'unit4', icon: FileQuestion, keywords: 'exam paper scenario generated questions' },
+  { label: 'Practice · Unit 3 PID workspace', sub: 'Project Initiation Document · 22 marks', to: '/practice?tab=unit3&task=u3-pid', unit: 'unit3', icon: ClipboardList, keywords: 'unit 3 pid part a' },
+  { label: 'Practice · Unit 3 Gantt & cost', sub: 'Planning, resources & cost · 14 marks', to: '/practice?tab=unit3&task=u3-plans', unit: 'unit3', icon: ClipboardList, keywords: 'unit 3 gantt cost part a' },
+  { label: 'Practice · Unit 3 Checkpoint report', sub: 'Progress & issues log · 8 marks', to: '/practice?tab=unit3&task=u3-checkpoint', unit: 'unit3', icon: ClipboardList, keywords: 'unit 3 checkpoint part b' },
+  { label: 'Practice · Unit 3 Sponsor email', sub: 'Evaluation & recommendations · 22 marks', to: '/practice?tab=unit3&task=u3-email', unit: 'unit3', icon: ClipboardList, keywords: 'unit 3 sponsor email part b' },
   { label: 'Practice · Traps', sub: 'Examiner-report quick questions', to: '/practice?tab=traps', icon: Zap, keywords: 'quiz traps' },
   { label: 'Practice · Flashcards', sub: 'Active recall with spacing', to: '/practice?tab=flashcards', icon: BookOpen, keywords: 'cards recall' },
   { label: 'Post-exam review', sub: 'Past papers, mistakes and how to fix them', to: '/review', icon: FileSearch, keywords: 'flowchart mistakes past exam upload pdf' },
-  { label: 'Tutor', sub: 'Ask across your sources', to: '/tutor', icon: MessageCircle, keywords: 'chat ai ask' },
-  { label: 'Grades', sub: 'Units 3 & 4 marks and what-if', to: '/grades', icon: TrendingUp, keywords: 'marks scores targets' },
+  { label: 'Tutor', sub: 'Ask across your units & Inbox textbooks', to: '/tutor', icon: MessageCircle, keywords: 'chat ai ask' },
+  { label: 'Grades', sub: 'Marks, boundaries and what-if', to: '/grades', icon: TrendingUp, keywords: 'marks scores targets' },
   { label: 'Settings · AI & mode', sub: 'API key, model, effort, offline/online', to: '/settings#ai', icon: Sparkles, keywords: 'online offline api key effort deepseek model' },
   { label: 'Settings', sub: 'Exam dates, plan, appearance, AI', to: '/settings', icon: Settings, keywords: 'theme api exam dates' },
 ]
@@ -55,6 +59,7 @@ export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
   const { resolved, toggle } = useTheme()
+  const { activeUnit, unitMeta, switchUnit } = useActiveUnit()
   const { toast } = useToast()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
@@ -63,13 +68,30 @@ export default function Layout() {
   const [uploadOpen, setUploadOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [pending, setPending] = useState(0)
-  const [session, setSession] = useState<any | null>(null)
+  const [allSessions, setAllSessions] = useState<any[]>([])
   const [ai, setAi] = useState<AIInfo | null>(null)
   const [switchingMode, setSwitchingMode] = useState(false)
   const mainRef = useRef<HTMLDivElement>(null)
 
   const pageKey = '/' + (location.pathname.split('/')[1] || '')
   const pageTitle = PAGE_TITLES[pageKey] || 'Atlas'
+  const isUnitPage = UNIT_NAV_PATHS.has(pageKey)
+
+  const unitNav = useMemo(() => ([
+    { key: 'overview', to: '/', matchPath: '/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { key: 'learn', to: `/learn?unit=${activeUnit}`, matchPath: '/learn', label: 'Learn', icon: GraduationCap },
+    { key: 'practice', to: `/practice?unit=${activeUnit}`, matchPath: '/practice', label: 'Practice', icon: Wrench },
+    { key: 'review', to: `/review?unit=${activeUnit}`, matchPath: '/review', label: 'Post-exam review', icon: FileSearch },
+    { key: 'grades', to: `/grades?unit=${activeUnit}`, matchPath: '/grades', label: 'Grades', icon: TrendingUp },
+  ]), [activeUnit])
+
+  const session = useMemo(() => {
+    const now = Date.now()
+    const upcoming = allSessions
+      .filter((x: any) => new Date(x.end_iso).getTime() >= now)
+      .sort((a: any, b: any) => a.start_iso.localeCompare(b.start_iso))
+    return upcoming.find((x: any) => x.unit_id === activeUnit) || upcoming[0] || null
+  }, [allSessions, activeUnit])
 
   useEffect(() => {
     setMobileOpen(false)
@@ -83,10 +105,7 @@ export default function Layout() {
   const refreshSidebar = useCallback(() => {
     get('/library/overview').then((d) => setPending(d?.storage?.pending_sort || 0)).catch(() => {})
     get('/settings').then((s) => {
-      const now = Date.now()
-      const next = (s.sessions || []).filter((x: any) => new Date(x.end_iso).getTime() >= now)
-        .sort((a: any, b: any) => a.start_iso.localeCompare(b.start_iso))[0]
-      setSession(next || null)
+      setAllSessions(s.sessions || [])
       setAi(s.ai || null)
     }).catch(() => {})
   }, [])
@@ -148,25 +167,92 @@ export default function Layout() {
           </div>
           <div className="brand-text">
             <div className="brand-name">Atlas</div>
-            <div className="brand-sub">Units 3 &amp; 4 · BTEC Computing</div>
+            <div className="brand-sub">BTEC Computing · U3 &amp; U4</div>
           </div>
         </div>
 
-        <div className="sidebar-label">Workspace</div>
-        <nav className="nav-list" aria-label="Main">
-          {NAV.map((item) => {
+        {/* Two dedicated unit tabs */}
+        <div className="unit-switcher" role="tablist" aria-label="Choose unit">
+          {(['unit3', 'unit4'] as ActiveUnit[]).map((u) => {
+            const active = activeUnit === u
+            const meta = UNIT_META[u]
+            return (
+              <button
+                key={u}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={cls('unit-switch-tab', u, active && 'active')}
+                onClick={() => switchUnit(u)}
+                title={`${meta.short} · ${meta.fullTitle}`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="sidebar-unit-pill"
+                    className="unit-switch-pill"
+                    transition={{ type: 'spring', bounce: 0.14, duration: 0.34 }}
+                  />
+                )}
+                <span className={cls('unit-switch-dot', u)} />
+                <span>{meta.short}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Compact toggle when sidebar is collapsed */}
+        <div className="unit-switcher-compact" role="group" aria-label="Choose unit">
+          {(['unit3', 'unit4'] as ActiveUnit[]).map((u) => (
+            <button
+              key={u}
+              type="button"
+              className={cls('unit-compact-btn', u, activeUnit === u && 'active')}
+              onClick={() => switchUnit(u)}
+              title={`${UNIT_META[u].short} · ${UNIT_META[u].title}`}
+              aria-pressed={activeUnit === u}
+            >
+              {UNIT_META[u].micro}
+            </button>
+          ))}
+        </div>
+
+        <div className={cls('sidebar-unit-head', activeUnit)}>
+          <span className={cls('unit-switch-dot', activeUnit)} />
+          <span>{unitMeta.short} · {unitMeta.title}</span>
+        </div>
+
+        <nav className="nav-list" aria-label={`${unitMeta.short} navigation`}>
+          {unitNav.map((item) => {
+            const Icon = item.icon
+            const isActive = item.end ? pageKey === '/' : pageKey === item.matchPath
+            return (
+              <NavLink
+                key={item.key}
+                to={item.to}
+                title={`${unitMeta.short} · ${item.label}`}
+                className={cls('nav-item', isActive && 'active', activeUnit === 'unit3' ? 'unit-accent-3' : 'unit-accent-4')}
+              >
+                {isActive && <motion.span layoutId="nav-active" className="nav-active-bg" transition={{ type: 'spring', bounce: 0.12, duration: 0.42 }} />}
+                <Icon className="nav-icon" />
+                <span className="label">{item.label}</span>
+              </NavLink>
+            )
+          })}
+        </nav>
+
+        <div className="sidebar-divider" aria-hidden />
+        <div className="sidebar-label">Shared</div>
+        <nav className="nav-list" aria-label="Shared tools">
+          {SHARED_NAV.map((item) => {
             const Icon = item.icon
             const badge = item.badgeKey === 'pending' && pending > 0 ? pending : null
+            const isActive = pageKey === item.to
             return (
-              <NavLink key={item.to} to={item.to} end={item.end as boolean | undefined} title={item.label} className={({ isActive }) => cls('nav-item', isActive && 'active')}>
-                {({ isActive }) => (
-                  <>
-                    {isActive && <motion.span layoutId="nav-active" className="nav-active-bg" transition={{ type: 'spring', bounce: 0.12, duration: 0.42 }} />}
-                    <Icon className="nav-icon" />
-                    <span className="label">{item.label}</span>
-                    {badge && <span className="nav-count">{badge}</span>}
-                  </>
-                )}
+              <NavLink key={item.to} to={item.to} title={item.label} className={cls('nav-item', isActive && 'active')}>
+                {isActive && <motion.span layoutId="nav-active" className="nav-active-bg" transition={{ type: 'spring', bounce: 0.12, duration: 0.42 }} />}
+                <Icon className="nav-icon" />
+                <span className="label">{item.label}</span>
+                {badge && <span className="nav-count">{badge}</span>}
               </NavLink>
             )
           })}
@@ -218,7 +304,32 @@ export default function Layout() {
               {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
             </button>
             <div className="topbar-crumb">
-              Atlas <span style={{ opacity: 0.35 }}>/</span> <strong>{pageTitle}</strong>
+              Atlas <span style={{ opacity: 0.35 }}>/</span>{' '}
+              {isUnitPage && (
+                <span className="topbar-unit-crumb-wrap">
+                  <span className={cls('topbar-unit-pill', activeUnit)}>
+                    <span className={cls('unit-switch-dot', activeUnit)} />
+                    {unitMeta.short}
+                  </span>{' '}
+                  <span style={{ opacity: 0.35 }}>/</span>{' '}
+                </span>
+              )}
+              <strong>{pageTitle}</strong>
+            </div>
+            <div className="topbar-unit-switch" role="group" aria-label="Switch unit">
+              {(['unit3', 'unit4'] as ActiveUnit[]).map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  className={cls('topbar-unit-btn', u, activeUnit === u && 'active')}
+                  onClick={() => switchUnit(u)}
+                  aria-pressed={activeUnit === u}
+                  title={UNIT_META[u].short}
+                >
+                  <span className={cls('unit-switch-dot', u)} />
+                  <span>{UNIT_META[u].micro}</span>
+                </button>
+              ))}
             </div>
           </div>
           <div className="topbar-right">
@@ -255,6 +366,7 @@ export default function Layout() {
 
 function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
+  const { setActiveUnit, switchUnit } = useActiveUnit()
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -275,9 +387,14 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
 
   useEffect(() => { setIdx(0) }, [q])
 
-  const go = (to: string) => {
+  const go = (item: CmdItem) => {
     onClose()
-    navigate(to)
+    if (item.label.startsWith('Switch to ') && item.unit) {
+      switchUnit(item.unit)
+      return
+    }
+    if (item.unit) setActiveUnit(item.unit)
+    navigate(item.to)
   }
 
   return (
@@ -289,7 +406,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(list.length - 1, i + 1)) }
             if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)) }
-            if (e.key === 'Enter' && list[idx]) { e.preventDefault(); go(list[idx].to) }
+            if (e.key === 'Enter' && list[idx]) { e.preventDefault(); go(list[idx]) }
             if (e.key === 'Escape') onClose()
           }}
         />
@@ -300,7 +417,7 @@ function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void 
         {list.map((c, i) => {
           const Icon = c.icon
           return (
-            <button key={c.label} className={cls('cmdk-item', i === idx && 'active')} onMouseEnter={() => setIdx(i)} onClick={() => go(c.to)}>
+            <button key={c.label} className={cls('cmdk-item', i === idx && 'active')} onMouseEnter={() => setIdx(i)} onClick={() => go(c)}>
               <span className="cmdk-icon"><Icon /></span>
               <span className="cmdk-text"><strong>{c.label}</strong>{c.sub && <small>{c.sub}</small>}</span>
               <ArrowRight className="cmdk-arrow" />

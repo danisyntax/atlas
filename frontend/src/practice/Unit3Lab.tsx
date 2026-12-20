@@ -27,6 +27,13 @@ export default function Unit3Lab() {
   const resultRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    const paramTask = searchParams.get('task')
+    if (paramTask && paramTask !== taskId && tasks?.some((t) => t.id === paramTask)) {
+      setTaskId(paramTask)
+    }
+  }, [searchParams, tasks, taskId])
+
+  useEffect(() => {
     get('/practice/u3/tasks')
       .then((d) => {
         setTasks(d.tasks)

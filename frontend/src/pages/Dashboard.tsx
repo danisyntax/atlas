@@ -6,6 +6,7 @@ import {
   GraduationCap, History, Layers, MapPin, Pause, Play, RotateCcw, Sparkles, Target, Timer, TrendingUp, Upload, Zap,
 } from 'lucide-react'
 import { get, post } from '../api'
+import { useActiveUnit } from '../unitContext'
 import { useToast } from '../components/toast'
 import { ErrorState, LessonIcon, Progress } from '../components/ui'
 import { cls, countdownParts, formatDateLong, formatDateShort, formatDateWithDay, formatTime, formatWhen, unitLabel } from '../utils'
@@ -22,10 +23,12 @@ function gradeClass(grade?: string | null): string {
 export default function Dashboard() {
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { activeUnit, unitMeta } = useActiveUnit()
   const { openUpload } = useOutletContext<{ openUpload: () => void }>()
   const [data, setData] = useState<any | null>(null)
   const [error, setError] = useState('')
   const [busyKey, setBusyKey] = useState('')
+  const [showAllTasks, setShowAllTasks] = useState(false)
   const [now, setNow] = useState(new Date())
 
   const load = useCallback(() => {
@@ -81,23 +84,29 @@ export default function Dashboard() {
   if (!data) return <DashboardSkeleton />
 
   const plan = data.plan
-  const nextSession = data.next_session
-  const unit4 = data.units.find((u: any) => u.id === 'unit4')
-  const unit3 = data.units.find((u: any) => u.id === 'unit3')
+  const sessions = data.sessions || []
+  const nowMs = now.getTime()
+  const unitSessions = sessions.filter((s: any) => s.unit_id === activeUnit)
+  const unitNextSession = unitSessions.find((s: any) => new Date(s.end_iso).getTime() >= nowMs) || null
+  const nextSession = unitNextSession || (sessions.length ? data.next_session : null)
+  const activeUnitData = data.units.find((u: any) => u.id === activeUnit) || data.units[0]
   const hour = now.getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const dateLabel = formatDateLong(now)
-  const firstIncomplete = plan.tasks.find((t: any) => !t.done)
+  const unitTasks = plan.tasks.filter((t: any) => t.unit_id === activeUnit)
+  const visibleTasks = showAllTasks || unitTasks.length === 0 ? plan.tasks : unitTasks
+  const otherTaskCount = plan.tasks.length - unitTasks.length
+  const firstIncomplete = unitTasks.find((t: any) => !t.done) || plan.tasks.find((t: any) => !t.done)
   const startSession = () => {
     if (firstIncomplete) navigate(firstIncomplete.route)
     else if (plan.tasks[0]) navigate(plan.tasks[0].route)
   }
   const c = nextSession ? countdownParts(nextSession.start_iso, now) : null
-  const sessions = data.sessions || []
-  const nowMs = now.getTime()
-  const nextIdx = nextSession ? sessions.findIndex((s: any) => s.id === nextSession.id) : -1
-  const u4Countdown = sessions.find((s: any) => s.unit_id === 'unit4' && new Date(s.start_iso).getTime() > nowMs)
-  const daysToU4 = u4Countdown ? Math.max(0, Math.ceil((new Date(u4Countdown.start_iso).getTime() - nowMs) / 86400000)) : null
+  const daysToActive = unitNextSession ? Math.max(0, Math.ceil((new Date(unitNextSession.start_iso).getTime() - nowMs) / 86400000)) : null
+  const unitLessons = (data.continue_learning || []).filter((l: any) => l.unit_id === activeUnit)
+  const unitAttempts = (data.recent_attempts || []).filter((a: any) => activeUnit === 'unit3' ? a.tool === 'unit3' : a.tool !== 'unit3')
+  const unitFiles = (data.recent_files || []).filter((f: any) => f.unit_id === activeUnit || f.unit_id === 'inbox')
+  const visibleFiles = unitFiles.length ? unitFiles : (data.recent_files || []).slice(0, 4)
 
   return (
     <div className="page dashboard">
@@ -105,7 +114,8 @@ export default function Dashboard() {
         <div>
           <h1 className="page-title">{greeting}{data.user_name && ', ' + data.user_name}.</h1>
           <p className="page-sub">
-            {dateLabel}{daysToU4 !== null && ` · ${daysToU4} day${daysToU4 === 1 ? '' : 's'} until your next Unit 4 session`}
+            {dateLabel} · <strong style={{ color: activeUnit === 'unit3' ? 'var(--purple-text)' : 'var(--accent-text)', fontWeight: 600 }}>{unitMeta.short} ({unitMeta.title})</strong>
+            {daysToActive !== null && ` · ${daysToActive} day${daysToActive === 1 ? '' : 's'} until your next ${unitMeta.short} session`}
           </p>
         </div>
         <div className="dash-greeting-actions">
@@ -115,9 +125,9 @@ export default function Dashboard() {
       </div>
 
       <div className="dash-hero-grid">
-        <motion.section className="nextup-card" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', bounce: 0.08, duration: 0.55 }}>
+        <motion.section className={cls('nextup-card', activeUnit === 'unit3' && 'u3-hero')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', bounce: 0.08, duration: 0.55 }}>
           <div className="nextup-top">
-            <span className="nextup-kicker"><span className="pulse-dot" /> Next assessment</span>
+            <span className="nextup-kicker"><span className="pulse-dot" /> Next {unitMeta.short} session</span>
             <span className="chip" style={{ background: 'rgba(255,255,255,.12)', borderColor: 'rgba(255,255,255,.16)', color: 'rgba(255,255,255,.82)' }}>
               {nextSession ? `${nextSession.unit_id === 'unit4' ? 'Unit 4' : 'Unit 3'} · ${nextSession.code}` : sessions.length ? 'All done' : 'No dates yet'}
             </span>
@@ -142,7 +152,7 @@ export default function Dashboard() {
                   <div className="countdown-cell"><div className="countdown-num">{String(c?.hours ?? 0).padStart(2, '0')}</div><div className="countdown-unit">Hours</div></div>
                   <div className="countdown-cell"><div className="countdown-num">{String(c?.mins ?? 0).padStart(2, '0')}</div><div className="countdown-unit">Mins</div></div>
                 </div>
-                <button className="btn btn-glass" onClick={() => navigate('/grades')}>Exam schedule <ArrowRight /></button>
+                <button className="btn btn-glass" onClick={() => navigate(`/grades?unit=${activeUnit}`)}>Exam schedule <ArrowRight /></button>
               </div>
             </>
           ) : !sessions.length ? (
@@ -157,12 +167,12 @@ export default function Dashboard() {
             </>
           ) : (
             <div className="nextup-main">
-              <h2 className="nextup-title">Your scheduled sessions are complete.</h2>
+              <h2 className="nextup-title">Your scheduled {unitMeta.short} sessions are complete.</h2>
               <p style={{ color: 'rgba(255,255,255,.75)', marginTop: 8 }}>Use the library and tutor whenever you want to keep your skills sharp.</p>
             </div>
           )}
           <div className="nextup-sessions">
-            {sessions.map((s: any, i: number) => {
+            {(unitSessions.length ? unitSessions : sessions).map((s: any) => {
               const past = new Date(s.end_iso).getTime() < nowMs
               const next = s.id === nextSession?.id
               return (
@@ -177,10 +187,14 @@ export default function Dashboard() {
         <motion.section className="card plan-card" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', bounce: 0.08, duration: 0.55, delay: 0.05 }}>
           <div className="plan-head">
             <div>
-              <h2>Today’s plan</h2>
+              <h2>Today’s {unitMeta.short} plan</h2>
               <div className="plan-meta-row">
-                <span className="badge unit4">{plan.split_label}</span>
-                <span className="card-sub">{plan.phase_label}</span>
+                <span className={cls('badge', activeUnit === 'unit3' ? 'unit3' : 'unit4')}>{showAllTasks ? plan.split_label : `${unitMeta.short} focus`}</span>
+                {otherTaskCount > 0 && (
+                  <button type="button" className="plan-scope-btn" onClick={() => setShowAllTasks((v) => !v)}>
+                    {showAllTasks ? `${unitMeta.short} only` : `Show all (${plan.tasks.length})`}
+                  </button>
+                )}
               </div>
             </div>
             {plan.tasks.length > 0 && (
@@ -202,7 +216,7 @@ export default function Dashboard() {
               <div className="stat-icon green" style={{ margin: '0 auto 8px' }}><Check /></div>
               <h3>Today’s plan is complete</h3>
               <p>{plan.done_minutes} focused minutes done, capped inside your hour. Anything else is optional.</p>
-              <button className="btn btn-secondary btn-sm" onClick={() => navigate('/practice?tab=flashcards')}>Bonus: 5-min recall</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=flashcards&unit=${activeUnit}`)}>Bonus: 5-min {unitMeta.short} recall</button>
             </div>
           ) : (
             <>
@@ -211,7 +225,7 @@ export default function Dashboard() {
                 <span className="plan-minutes">{plan.done_minutes} / {plan.total_minutes} min</span>
               </div>
               <div className="plan-tasks">
-                {plan.tasks.map((t: any) => (
+                {visibleTasks.map((t: any) => (
                   <div key={t.key} className={cls('plan-task', t.done && 'done')}>
                     <button className="plan-check" onClick={() => toggleTask(t)} disabled={busyKey === t.key} aria-label={t.done ? 'Mark not done' : 'Mark done'} aria-pressed={t.done}>
                       <Check />
@@ -229,7 +243,7 @@ export default function Dashboard() {
               </div>
               <div className="plan-foot">
                 <button className="btn btn-primary btn-block" onClick={startSession}>
-                  <Play /> {plan.completed_count > 0 ? 'Continue session' : 'Start session'} <span style={{ opacity: 0.65, fontWeight: 500 }}>· {Math.max(0, plan.total_minutes - plan.done_minutes)} min left</span>
+                  <Play /> {plan.completed_count > 0 ? 'Continue session' : `Start ${unitMeta.short} session`} <span style={{ opacity: 0.65, fontWeight: 500 }}>· {Math.max(0, plan.total_minutes - plan.done_minutes)} min left</span>
                 </button>
               </div>
             </>
@@ -310,8 +324,8 @@ export default function Dashboard() {
         )}
       </section>
 
-      <div className="unit-cards" style={{ marginBottom: 18 }}>
-        {[unit4, unit3].map((u: any) => (
+      <div className="unit-cards single-unit" style={{ marginBottom: 18 }}>
+        {[activeUnitData].map((u: any) => (
           <motion.div key={u.id} className={cls('card unit-card', u.id === 'unit3' && 'u3')} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
             <div className="unit-card-top">
               <div className="unit-card-name"><span className={cls('dot', u.id === 'unit3' ? 'unit3' : 'unit4')} /> {u.short} · {u.code} <span style={{ color: 'var(--text-3)', fontWeight: 500 }}>· {u.max_marks} marks</span></div>
@@ -329,7 +343,7 @@ export default function Dashboard() {
             <Progress value={u.total || 0} max={u.max_marks} variant={u.id === 'unit3' ? 'purple' : undefined} marker={u.target_distinction} />
             <div className="unit-card-foot">
               <span>{u.total !== null && u.total !== undefined ? (u.target_gap > 0 ? `${u.target_gap} marks to Distinction target` : 'At or above Distinction target') : 'Add a mock mark to start projecting'}</span>
-              <button className="btn btn-ghost btn-sm" onClick={() => navigate('/grades')}>{u.total === null ? 'Add marks' : 'Open grades'} <ChevronRight /></button>
+              <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/grades?unit=${u.id}`)}>{u.total === null ? 'Add marks' : `Open ${u.short} grades`} <ChevronRight /></button>
             </div>
             {u.id === 'unit4' && u.total_override == null && (
               <div className="unit-components-mini">
@@ -358,14 +372,14 @@ export default function Dashboard() {
           <section className="card card-pad">
             <div className="card-header">
               <div>
-                <h2 className="card-title"><GraduationCap /> Continue learning</h2>
-                <div className="card-sub">Short modules, built from examiner reports and mark-scheme bands.</div>
+                <h2 className="card-title"><GraduationCap /> Continue {unitMeta.short}</h2>
+                <div className="card-sub">Short {unitMeta.short} modules, built from examiner reports and mark-scheme bands.</div>
               </div>
-              <Link to="/learn" className="btn btn-ghost btn-sm">All modules <ChevronRight /></Link>
+              <Link to={`/learn?unit=${activeUnit}`} className="btn btn-ghost btn-sm">{unitMeta.short} modules <ChevronRight /></Link>
             </div>
-            {data.continue_learning.length ? (
+            {unitLessons.length ? (
               <div className="lesson-list">
-                {data.continue_learning.map((l: any) => (
+                {unitLessons.map((l: any) => (
                   <Link key={l.id} to={`/learn/${l.id}`} className="lesson-row">
                     <LessonIcon name={l.icon} unit={l.unit_id} />
                     <div className="lesson-row-body">
@@ -382,9 +396,10 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className="empty-state" style={{ padding: '24px 10px' }}>
-                <div className="empty-icon"><Check /></div>
-                <h3>All modules complete</h3>
-                <p>Keep your recall sharp with flashcards or revisit examiner insights.</p>
+                <div className="empty-icon"><GraduationCap /></div>
+                <h3>All queued {unitMeta.short} modules caught up</h3>
+                <p>Browse every {unitMeta.short} module or practise with flashcards.</p>
+                <Link to={`/learn?unit=${activeUnit}`} className="btn btn-secondary btn-sm" style={{ marginTop: 6 }}>Open {unitMeta.short} Learn</Link>
               </div>
             )}
           </section>
@@ -392,14 +407,14 @@ export default function Dashboard() {
           <section className="card card-pad">
             <div className="card-header">
               <div>
-                <h2 className="card-title"><TrendingUp /> Recent practice</h2>
+                <h2 className="card-title"><TrendingUp /> Recent {unitMeta.short} practice</h2>
                 <div className="card-sub">Every “Check my work” run is saved so you can see progress.</div>
               </div>
-              <Link to="/practice?tab=python" className="btn btn-ghost btn-sm">Practise <ChevronRight /></Link>
+              <Link to={`/practice?unit=${activeUnit}`} className="btn btn-ghost btn-sm">Practise <ChevronRight /></Link>
             </div>
-            {data.recent_attempts.length ? (
+            {unitAttempts.length ? (
               <div className="attempt-list">
-                {data.recent_attempts.map((a: any) => (
+                {unitAttempts.map((a: any) => (
                   <div className="attempt-row" key={a.id}>
                     <div className={cls('attempt-score', a.score >= 8 ? 'good' : a.score >= 5 ? 'mid' : 'low')}>{a.score}<small>/10</small></div>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -413,9 +428,15 @@ export default function Dashboard() {
             ) : (
               <div className="empty-state" style={{ padding: '20px 10px' }}>
                 <div className="empty-icon"><Code2 /></div>
-                <h3>No checked attempts yet</h3>
-                <p>Build a flowchart, plan tests, or write Python — each check gives a score out of 10 with exact fixes.</p>
-                <Link to="/practice?tab=flowchart" className="btn btn-secondary btn-sm" style={{ marginTop: 6 }}>Try the Flowchart builder</Link>
+                <h3>No checked {unitMeta.short} attempts yet</h3>
+                <p>
+                  {activeUnit === 'unit3'
+                    ? 'Draft a PID, Gantt & cost plan, checkpoint report or sponsor email — each check scores out of 10.'
+                    : 'Build a flowchart, plan tests, or write Python — each check gives a score out of 10 with exact fixes.'}
+                </p>
+                <Link to={activeUnit === 'unit3' ? '/practice?tab=unit3&task=u3-pid' : '/practice?tab=flowchart'} className="btn btn-secondary btn-sm" style={{ marginTop: 6 }}>
+                  {activeUnit === 'unit3' ? 'Open PID workspace' : 'Try the Flowchart builder'}
+                </Link>
               </div>
             )}
           </section>
@@ -424,23 +445,32 @@ export default function Dashboard() {
         <div className="stack">
           <section className="card card-pad">
             <div className="card-header">
-              <h2 className="card-title"><Zap /> Jump back in</h2>
+              <h2 className="card-title"><Zap /> {unitMeta.short} quick actions</h2>
             </div>
-            <div className="quick-actions">
-              <button className="quick-action" onClick={openUpload}><span className="qa-icon"><Upload /></span> Upload files</button>
-              <button className="quick-action purple" onClick={() => navigate('/practice?tab=flowchart&scenario=solar-quote')}><span className="qa-icon"><Layers /></span> Flowchart builder</button>
-              <button className="quick-action green" onClick={() => navigate('/practice?tab=python&scenario=py-bands')}><span className="qa-icon"><Code2 /></span> Python lab</button>
-              <button className="quick-action orange" onClick={() => navigate('/practice?tab=testplan')}><span className="qa-icon"><ClipboardCheck /></span> Test Plan lab</button>
-            </div>
+            {activeUnit === 'unit3' ? (
+              <div className="quick-actions">
+                <button className="quick-action purple" onClick={() => navigate('/practice?tab=unit3&task=u3-pid')}><span className="qa-icon"><ClipboardCheck /></span> PID workspace</button>
+                <button className="quick-action" onClick={() => navigate('/practice?tab=unit3&task=u3-plans')}><span className="qa-icon"><Calendar /></span> Gantt &amp; cost</button>
+                <button className="quick-action orange" onClick={() => navigate('/practice?tab=unit3&task=u3-checkpoint')}><span className="qa-icon"><Target /></span> Checkpoint</button>
+                <button className="quick-action green" onClick={() => navigate('/practice?tab=unit3&task=u3-email')}><span className="qa-icon"><Sparkles /></span> Sponsor email</button>
+              </div>
+            ) : (
+              <div className="quick-actions">
+                <button className="quick-action" onClick={openUpload}><span className="qa-icon"><Upload /></span> Upload files</button>
+                <button className="quick-action purple" onClick={() => navigate('/practice?tab=flowchart&scenario=solar-quote')}><span className="qa-icon"><Layers /></span> Flowchart builder</button>
+                <button className="quick-action green" onClick={() => navigate('/practice?tab=python&scenario=py-bands')}><span className="qa-icon"><Code2 /></span> Python lab</button>
+                <button className="quick-action orange" onClick={() => navigate('/practice?tab=testplan')}><span className="qa-icon"><ClipboardCheck /></span> Test Plan lab</button>
+              </div>
+            )}
           </section>
 
           <section className="card card-pad">
             <div className="card-header">
               <div>
-                <h2 className="card-title"><FolderOpen /> Library</h2>
-                <div className="card-sub">{data.storage.file_count} files · {data.storage.pending_sort ? `${data.storage.pending_sort} waiting for confirmation` : 'all sorted'}</div>
+                <h2 className="card-title"><FolderOpen /> {unitMeta.short} files</h2>
+                <div className="card-sub">{data.storage.file_count} total in Library · {data.storage.pending_sort ? `${data.storage.pending_sort} to confirm` : 'all sorted'}</div>
               </div>
-              <Link to="/library" className="btn btn-ghost btn-sm">Open <ChevronRight /></Link>
+              <Link to={`/library?filter=${activeUnit}`} className="btn btn-ghost btn-sm">Open <ChevronRight /></Link>
             </div>
             {data.storage.pending_sort > 0 && (
               <Link to="/library?filter=pending" className="pending-callout">
@@ -450,7 +480,7 @@ export default function Dashboard() {
               </Link>
             )}
             <div>
-              {data.recent_files.map((f: any) => (
+              {visibleFiles.map((f: any) => (
                 <Link to={`/library?file=${f.id}`} key={f.id} className="recent-file-row" style={{ color: 'inherit' }}>
                   <span className={cls('dot', f.unit_id === 'unit3' ? 'unit3' : f.unit_id === 'unit4' ? 'unit4' : 'orange')} />
                   <span className="recent-file-name">{f.name}</span>

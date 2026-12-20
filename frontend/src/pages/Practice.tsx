@@ -2,7 +2,8 @@ import React, { useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  ArrowLeft, ArrowRight, BookOpen, ClipboardCheck, ClipboardList, Code2, FileQuestion, ListChecks, Workflow, Wrench, Zap,
+  ArrowLeft, ArrowRight, BookOpen, Calendar, ClipboardCheck, ClipboardList, Code2, FileQuestion,
+  Mail, Target, Workflow, Zap,
 } from 'lucide-react'
 import FlowchartLab from '../practice/FlowchartLab'
 import TestPlanLab from '../practice/TestPlanLab'
@@ -11,83 +12,167 @@ import Unit3Lab from '../practice/Unit3Lab'
 import ExamQuestionsLab from '../practice/ExamQuestionsLab'
 import TrapsLab from '../practice/TrapsLab'
 import FlashcardsLab from '../practice/FlashcardsLab'
+import { useActiveUnit } from '../unitContext'
 import { cls } from '../utils'
 
-const TABS = [
+interface PracticeCard {
+  key: string
+  tab: string
+  task?: string
+  label: string
+  short: string
+  icon: React.ComponentType<any>
+  iconColor: string
+  group: 'labs' | 'quick'
+  unit: 'unit3' | 'unit4'
+  tag: string
+  desc: string
+}
+
+const U4_CARDS: PracticeCard[] = [
   {
-    key: 'flowchart', label: 'Flowchart builder', short: 'Flowchart', icon: Workflow, group: 'labs',
-    unit: 'Unit 4', tag: 'Activity 1', desc: 'Drag real BCS shapes onto a canvas, connect them and check your chart against the rubric.',
+    key: 'flowchart', tab: 'flowchart', label: 'Flowchart builder', short: 'Flowchart', icon: Workflow, iconColor: 'blue', group: 'labs',
+    unit: 'unit4', tag: 'Activity 1 · 10 marks', desc: 'Drag real BCS shapes onto a canvas, connect them and check your chart against the rubric.',
   },
   {
-    key: 'testplan', label: 'Test Plan lab', short: 'Test plan', icon: ClipboardCheck, group: 'labs',
-    unit: 'Unit 4', tag: 'Activity 3', desc: 'Write normal, abnormal and extreme tests — marked automatically with exact expected results.',
+    key: 'testplan', tab: 'testplan', label: 'Test Plan lab', short: 'Test plan', icon: ClipboardCheck, iconColor: 'blue', group: 'labs',
+    unit: 'unit4', tag: 'Activity 3 · 6 marks', desc: 'Write normal, abnormal and extreme tests — marked automatically with exact expected results.',
   },
   {
-    key: 'python', label: 'Python lab', short: 'Python', icon: Code2, group: 'labs',
-    unit: 'Unit 4', tag: 'Activity 4', desc: 'Write and run real Python with a mini IDE, then check it against the brief and scenario tests.',
+    key: 'python', tab: 'python', label: 'Python lab', short: 'Python', icon: Code2, iconColor: 'green', group: 'labs',
+    unit: 'unit4', tag: 'Activity 4 · 24 marks', desc: 'Write and run real Python with a mini IDE, then check it against the brief and scenario tests.',
   },
   {
-    key: 'unit3', label: 'Unit 3 workspaces', short: 'Unit 3', icon: ClipboardList, group: 'labs',
-    unit: 'Unit 3', tag: 'Parts A & B', desc: 'Build a PID, Gantt and cost plan, checkpoint report and sponsor email, one task at a time.',
+    key: 'exam', tab: 'exam', label: 'Exam questions', short: 'Exam Qs', icon: FileQuestion, iconColor: 'orange', group: 'labs',
+    unit: 'unit4', tag: 'Past papers', desc: 'Clean Unit 4 exam sheets with bold key facts — plus unlimited freshly generated past-paper scenarios.',
   },
   {
-    key: 'exam', label: 'Exam questions', short: 'Exam Qs', icon: FileQuestion, group: 'labs',
-    unit: 'Units 3 & 4', tag: 'Exam papers', desc: 'Clean exam sheets with bold key facts — plus unlimited freshly generated papers and scenarios.',
+    key: 'traps', tab: 'traps', label: 'Examiner traps', short: 'Traps', icon: Zap, iconColor: 'orange', group: 'quick',
+    unit: 'unit4', tag: 'Quick quiz', desc: 'Spot the Unit 4 mistakes examiners warn about again and again.',
   },
   {
-    key: 'traps', label: 'Examiner traps', short: 'Traps', icon: Zap, group: 'quick',
-    unit: 'Units 3 & 4', tag: '12 questions', desc: 'Spot the mistakes examiners warn about again and again. One quick question at a time.',
-  },
-  {
-    key: 'flashcards', label: 'Flashcards', short: 'Cards', icon: BookOpen, group: 'quick',
-    unit: 'Units 3 & 4', tag: '22 cards', desc: 'Active recall with spaced repetition — mark Again, Hard, Good or Easy.',
+    key: 'flashcards', tab: 'flashcards', label: 'Flashcards', short: 'Cards', icon: BookOpen, iconColor: 'purple', group: 'quick',
+    unit: 'unit4', tag: 'Spaced recall', desc: 'Active recall on Unit 4 symbols, testing, Python and evaluation.',
   },
 ]
+
+const U3_CARDS: PracticeCard[] = [
+  {
+    key: 'u3-pid', tab: 'unit3', task: 'u3-pid', label: 'Project Initiation Document', short: 'PID', icon: ClipboardList, iconColor: 'purple', group: 'labs',
+    unit: 'unit3', tag: 'Part A · 22 marks', desc: 'Write SMART objectives, deliverables, constraints, assumptions and risk plans tied to the brief.',
+  },
+  {
+    key: 'u3-plans', tab: 'unit3', task: 'u3-plans', label: 'Gantt, resources & cost plan', short: 'Gantt & cost', icon: Calendar, iconColor: 'purple', group: 'labs',
+    unit: 'unit3', tag: 'Part A · 14 marks', desc: 'Sequence lifecycle tasks, assign resources and budgets, and test before launch.',
+  },
+  {
+    key: 'u3-checkpoint', tab: 'unit3', task: 'u3-checkpoint', label: 'Project Checkpoint Report', short: 'Checkpoint', icon: Target, iconColor: 'blue', group: 'labs',
+    unit: 'unit3', tag: 'Part B · 8 marks', desc: 'Log real Part B issues with actions and dates — plus transferable lessons learned.',
+  },
+  {
+    key: 'u3-email', tab: 'unit3', task: 'u3-email', label: 'Sponsor email evaluation', short: 'Email', icon: Mail, iconColor: 'green', group: 'labs',
+    unit: 'unit3', tag: 'Part B · 22 marks', desc: 'Evaluate against success criteria, review the lifecycle and give justified recommendations.',
+  },
+  {
+    key: 'traps', tab: 'traps', label: 'Examiner traps', short: 'Traps', icon: Zap, iconColor: 'orange', group: 'quick',
+    unit: 'unit3', tag: 'Quick quiz', desc: 'Spot the Unit 3 mistakes examiners repeat in January and June reports.',
+  },
+  {
+    key: 'flashcards', tab: 'flashcards', label: 'Flashcards', short: 'Cards', icon: BookOpen, iconColor: 'purple', group: 'quick',
+    unit: 'unit3', tag: 'Spaced recall', desc: 'Active recall on PID, SMART, Gantt, risks, checkpoint reports and sponsor emails.',
+  },
+]
+
+const TOOL_BAR_BY_UNIT: Record<'unit3' | 'unit4', { key: string; label: string; short: string; icon: React.ComponentType<any> }[]> = {
+  unit4: [
+    { key: 'flowchart', label: 'Flowchart builder', short: 'Flowchart', icon: Workflow },
+    { key: 'testplan', label: 'Test Plan lab', short: 'Test plan', icon: ClipboardCheck },
+    { key: 'python', label: 'Python lab', short: 'Python', icon: Code2 },
+    { key: 'exam', label: 'Exam questions', short: 'Exam Qs', icon: FileQuestion },
+    { key: 'traps', label: 'Examiner traps', short: 'Traps', icon: Zap },
+    { key: 'flashcards', label: 'Flashcards', short: 'Cards', icon: BookOpen },
+  ],
+  unit3: [
+    { key: 'unit3', label: 'Unit 3 workspaces', short: 'Workspaces', icon: ClipboardList },
+    { key: 'traps', label: 'Examiner traps', short: 'Traps', icon: Zap },
+    { key: 'flashcards', label: 'Flashcards', short: 'Cards', icon: BookOpen },
+  ],
+}
+
+const VALID_TABS = new Set(['flowchart', 'testplan', 'python', 'unit3', 'exam', 'traps', 'flashcards'])
 
 export default function Practice() {
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
+  const { activeUnit, unitMeta } = useActiveUnit()
   const rawTab = searchParams.get('tab') || ''
-  const active = TABS.find((t) => t.key === rawTab) || null
-  const tab = active?.key || ''
+  const tab = VALID_TABS.has(rawTab) ? rawTab : ''
+  const viewUnit: 'unit3' | 'unit4' =
+    searchParams.get('unit') === 'unit3' || tab === 'unit3'
+      ? 'unit3'
+      : searchParams.get('unit') === 'unit4' || ['flowchart', 'testplan', 'python'].includes(tab)
+        ? 'unit4'
+        : activeUnit
 
-  const setTab = (key: string) => {
+  const cards = viewUnit === 'unit3' ? U3_CARDS : U4_CARDS
+  const labs = useMemo(() => cards.filter((t) => t.group === 'labs'), [cards])
+  const quick = useMemo(() => cards.filter((t) => t.group === 'quick'), [cards])
+  const toolbarTabs = TOOL_BAR_BY_UNIT[viewUnit]
+
+  const openCard = (card: PracticeCard) => {
     const next = new URLSearchParams()
-    next.set('tab', key)
+    next.set('tab', card.tab)
+    if (card.task) next.set('task', card.task)
+    if (card.tab === 'traps' || card.tab === 'flashcards') next.set('unit', card.unit)
     setSearchParams(next)
   }
 
-  const labs = useMemo(() => TABS.filter((t) => t.group === 'labs'), [])
-  const quick = useMemo(() => TABS.filter((t) => t.group === 'quick'), [])
+  const openToolbarTab = (key: string) => {
+    const next = new URLSearchParams()
+    next.set('tab', key)
+    if (key === 'traps' || key === 'flashcards') next.set('unit', viewUnit)
+    setSearchParams(next)
+  }
 
-  if (!active) {
+  if (!tab) {
     return (
       <div className="page wide practice-home">
         <div className="page-header">
           <div>
-            <h1 className="page-title">Practice</h1>
-            <p className="page-sub">Pick one thing to work on. Every lab checks your answer, scores it out of 10 and gives you the next fix.</p>
+            <div className={cls('practice-unit-kicker', viewUnit)}>
+              <span className={cls('unit-switch-dot', viewUnit)} />
+              <span>{unitMeta.id === viewUnit ? `${unitMeta.short} · ${unitMeta.code}` : viewUnit === 'unit3' ? 'Unit 3 · 31770H' : 'Unit 4 · 31771H'}</span>
+            </div>
+            <h1 className="page-title">{viewUnit === 'unit3' ? 'Unit 3 Practice' : 'Unit 4 Practice'}</h1>
+            <p className="page-sub">
+              {viewUnit === 'unit3'
+                ? 'Four focused workspaces matching Parts A and B — every check scores out of 10 with specific feedback.'
+                : 'Pick one Unit 4 lab to work on. Every lab checks your answer, scores it out of 10 and gives you the next fix.'}
+            </p>
           </div>
         </div>
 
         <div className="hub-section">
-          <div className="hub-section-label">Labs <span>write it, run it, check it</span></div>
-          <div className="practice-hub-grid">
+          <div className="hub-section-label">
+            {viewUnit === 'unit3' ? 'Workspaces' : 'Labs'}
+            <span>{viewUnit === 'unit3' ? 'Parts A & B' : 'write it, run it, check it'}</span>
+          </div>
+          <div className={cls('practice-hub-grid', viewUnit === 'unit3' && 'two')}>
             {labs.map((t, i) => {
               const Icon = t.icon
               return (
                 <motion.button
                   key={t.key}
                   className="card practice-hub-card"
-                  onClick={() => setTab(t.key)}
+                  onClick={() => openCard(t)}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: Math.min(i * 0.035, 0.2), duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <div className="hub-card-top">
-                    <span className={cls('hub-card-icon', t.key === 'python' ? 'green' : t.key === 'unit3' ? 'purple' : t.key === 'exam' ? 'orange' : 'blue')}><Icon /></span>
+                    <span className={cls('hub-card-icon', t.iconColor)}><Icon /></span>
                     <div className="hub-card-badges">
-                      <span className={cls('badge', t.unit === 'Unit 3' ? 'unit3' : t.unit === 'Unit 4' ? 'unit4' : 'outline')}>{t.unit}</span>
+                      <span className={cls('badge', t.unit === 'unit3' ? 'unit3' : 'unit4')}>{t.unit === 'unit3' ? 'Unit 3' : 'Unit 4'}</span>
                       <span className="badge outline">{t.tag}</span>
                     </div>
                   </div>
@@ -101,14 +186,14 @@ export default function Practice() {
         </div>
 
         <div className="hub-section">
-          <div className="hub-section-label">Quick recall <span>short warm-ups</span></div>
+          <div className="hub-section-label">Quick recall <span>{viewUnit === 'unit3' ? 'Unit 3 warm-ups' : 'Unit 4 warm-ups'}</span></div>
           <div className="practice-hub-grid two">
             {quick.map((t) => {
               const Icon = t.icon
               return (
-                <button key={t.key} className="card practice-hub-card compact" onClick={() => setTab(t.key)}>
+                <button key={t.key} className="card practice-hub-card compact" onClick={() => openCard(t)}>
                   <div className="hub-card-top">
-                    <span className={cls('hub-card-icon', t.key === 'traps' ? 'orange' : 'purple')}><Icon /></span>
+                    <span className={cls('hub-card-icon', t.iconColor)}><Icon /></span>
                     <span className="badge outline">{t.tag}</span>
                   </div>
                   <h2>{t.label}</h2>
@@ -126,12 +211,14 @@ export default function Practice() {
   return (
     <div className="page wide practice-tool-page">
       <div className="practice-toolbar">
-        <button className="btn btn-ghost btn-sm practice-back" onClick={() => navigate('/practice')}><ArrowLeft /> All practice</button>
-        <div className="practice-toolbar-tabs" role="tablist" aria-label="Practice tools">
-          {TABS.map((t) => {
+        <button className="btn btn-ghost btn-sm practice-back" onClick={() => navigate(`/practice?unit=${viewUnit}`)}>
+          <ArrowLeft /> {viewUnit === 'unit3' ? 'Unit 3 practice' : 'Unit 4 practice'}
+        </button>
+        <div className="practice-toolbar-tabs" role="tablist" aria-label={`${viewUnit === 'unit3' ? 'Unit 3' : 'Unit 4'} practice tools`}>
+          {toolbarTabs.map((t) => {
             const Icon = t.icon
             return (
-              <button key={t.key} role="tab" aria-selected={tab === t.key} className={cls('practice-tool-tab', tab === t.key && 'active')} onClick={() => setTab(t.key)} title={t.label}>
+              <button key={t.key} role="tab" aria-selected={tab === t.key} className={cls('practice-tool-tab', tab === t.key && 'active')} onClick={() => openToolbarTab(t.key)} title={t.label}>
                 {tab === t.key && <motion.span layoutId="practice-tab-bg" className="practice-tool-tab-bg" transition={{ type: 'spring', bounce: 0.12, duration: 0.4 }} />}
                 <Icon />
                 <span>{t.short}</span>
