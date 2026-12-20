@@ -220,3 +220,205 @@ test('recorded totals survive opening a breakdown and drafts survive toggling', 
   expect([u3.parts[0].mark, u3.parts[1].mark]).toEqual([22, 19])
   expect(errors).toEqual([])
 })
+
+async function openMarks(page: Page, server: string) {
+  await page.goto(server + '/setup')
+  for (const title of ['Welcome to Atlas', 'Choose how to study', 'Bring your files']) {
+    await checkStep(page, title)
+    await next(page)
+  }
+  await checkStep(page, 'Add your marks')
+}
+
+async function saveAndRead(page: Page, server: string, id: string) {
+  const [finished] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/setup/finish')),
+    page.getByRole('button', { name: 'Finish', exact: true }).click(),
+  ])
+  expect(finished.status()).toBe(200)
+  const result = await (await page.request.get(server + '/api/grades')).json()
+  return result.units.find((unit: { id: string }) => unit.id === id)
+}
+
+async function importReport(page: Page, name: string, text: string) {
+  const [loaded] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/setup/imports')),
+    page.getByLabel('Marks reports').setInputFiles(note(name, text)),
+  ])
+  expect(loaded.status()).toBe(200)
+  await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
+}
+
+test('toggling the breakdown preserves a freshly typed total and an explicit zero', async ({ page, server }) => {
+  await openMarks(page, server)
+  await page.getByLabel('Unit 3 total').fill('47')
+  await page.getByLabel('Unit 4 total').fill('0')
+  await page.getByRole('button', { name: 'Enter breakdown for Unit 3' }).click()
+  await page.getByRole('button', { name: 'Use total for Unit 3' }).click()
+  await expect(page.getByLabel('Unit 3 total')).toHaveValue('47')
+  await page.getByRole('button', { name: 'Enter breakdown for Unit 4' }).click()
+  await expect(page.locator('.setup-unit.unit4 .setup-unit-head strong')).toHaveText('0 / 68')
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect(saved.total_override).toBe(47)
+  const units = (await (await page.request.get(server + '/api/grades')).json()).units
+  expect(units.find((u: { id: string }) => u.id === 'unit4').total_override).toBe(0)
+})
+
+test('opening and closing a stale breakdown preserves the recorded total', async ({ page, server }) => {
+  await page.request.put(server + '/api/grades/unit3', { data: { part_a: 20, part_b: 19 } })
+  await page.request.post(server + '/api/setup/finish', { data: { marks: { unit3: { total: 47 } } } })
+  await openMarks(page, server)
+  await expect(page.getByLabel('Unit 3 total')).toHaveValue('47')
+  await page.getByRole('button', { name: 'Enter breakdown for Unit 3' }).click()
+  await expect(page.locator('.setup-unit.unit3 .setup-unit-head strong')).toHaveText('47 / 66')
+  await page.getByRole('button', { name: 'Use total for Unit 3' }).click()
+  await expect(page.getByLabel('Unit 3 total')).toHaveValue('47')
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect(saved.total_override).toBe(47)
+  expect(saved.parts.map((p: { mark: number }) => p.mark)).toEqual([20, 19])
+})
+
+test('clearing a total explains which breakdown will be restored', async ({ page, server }) => {
+  await page.request.put(server + '/api/grades/unit3', { data: { part_a: 20, part_b: 19 } })
+  await page.request.post(server + '/api/setup/finish', { data: { marks: { unit3: { total: 47 } } } })
+  await openMarks(page, server)
+  await page.getByLabel('Unit 3 total').clear()
+  await expect(page.locator('.setup-unit.unit3 .setup-hint')).toContainText('39/66')
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect([saved.total, saved.total_override]).toEqual([39, null])
+})
+
+test('drafts survive Back and Next and a subsequent total takes precedence', async ({ page, server }) => {
+  await openMarks(page, server)
+  const expand = page.getByRole('button', { name: 'Enter breakdown for Unit 3' })
+  const collapse = page.getByRole('button', { name: 'Use total for Unit 3' })
+  await expand.click()
+  await page.getByLabel(/Unit 3 Part A/).fill('0')
+  await collapse.click()
+  await page.getByRole('button', { name: 'Back' }).click()
+  await checkStep(page, 'Bring your files')
+  await next(page)
+  await checkStep(page, 'Add your marks')
+  await expand.click()
+  await expect(page.getByLabel(/Unit 3 Part A/)).toHaveValue('0')
+  await page.getByLabel(/Unit 3 Part B/).fill('19')
+  await collapse.click()
+  await expect(page.getByLabel('Unit 3 total')).toHaveValue('19')
+  await page.getByLabel('Unit 3 total').fill('47')
+  await expand.click()
+  await expect(page.getByLabel(/Unit 3 Part B/)).toHaveValue('19')
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect(saved.total_override).toBe(47)
+})
+
+test('grade boundaries are never saved as student results without consent', async ({ page, server }) => {
+  await openMarks(page, server)
+  await importReport(page, 'Unit 4 Grade Boundaries.txt', 'Unit 4. Distinction: 55/68.')
+  const saved = await saveAndRead(page, server, 'unit4')
+  expect(saved.total).toBeNull()
+})
+
+test('target files and totals beyond the remaining marks require review', async ({ page, server }) => {
+  await openMarks(page, server)
+  await importReport(page, 'Unit 4 Target Marks.txt', 'Unit 4: 55/68')
+  await importReport(page, 'Unit 3 results.txt', 'Part A 1/36. Total 60/66.')
+  // Part B can supply at most 30 marks. Neither score is a credible personal result.
+  await expect(page.getByLabel('Unit 3 total')).toHaveValue('')
+  await expect(page.getByLabel('Unit 4 total')).toHaveValue('')
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect(saved.total).toBeNull()
+})
+
+test('conflicting part marks cannot produce an empty applicable suggestion', async ({ page, server }) => {
+  await page.request.post(server + '/api/setup/finish', { data: { marks: { unit3: { total: 47 } } } })
+  await openMarks(page, server)
+  await importReport(page, 'Unit 3 marks.txt', 'Part A 14/36. Part A 24/36.')
+  const options = (await (await page.request.get(server + '/api/setup/imports')).json()).candidates
+  const empty = options.filter((c: { total: number | null; breakdown: object }) =>
+    c.total == null && Object.keys(c.breakdown).length === 0)
+  expect(empty).toEqual([])
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect(saved.total_override).toBe(47)
+})
+
+test('a partial result saves the same breakdown the learner sees', async ({ page, server }) => {
+  await page.request.post(server + '/api/setup/finish', { data: { marks: { unit3: { part_a: 20, part_b: 19 } } } })
+  await openMarks(page, server)
+  await importReport(page, 'Unit 3 report.txt', 'Unit 3 results. Part A: 9/36.')
+  await page.getByRole('button', { name: 'Use marks' }).click()
+  await expect(page.getByLabel(/Unit 3 Part A/)).toHaveValue('9')
+  await expect(page.getByLabel(/Unit 3 Part B/)).toHaveValue('19')
+  await expect(page.locator('.setup-unit.unit3 .setup-unit-head strong')).toHaveText('28 / 66')
+  const saved = await saveAndRead(page, server, 'unit3')
+  expect(saved.parts.map((p: { mark: number }) => p.mark)).toEqual([9, 19])
+  expect(saved.total).toBe(28)
+})
+
+test('empty suggestions stay hidden and partial reports preserve unsaved component edits', async ({ page, server }) => {
+  await page.route('**/api/setup/imports', route => route.fulfill({ json: {
+    files: [],
+    candidates: [
+      { unit_id: 'unit3', total: null, confidence: .6, breakdown: {}, source: 'conflicting.txt' },
+      { unit_id: 'unit4', total: null, confidence: .97, breakdown: { testing: 0 }, source: 'testing.txt' },
+    ],
+  } }))
+  await openMarks(page, server)
+  await expect(page.getByText('conflicting.txt')).toHaveCount(0)
+  await expect(page.getByLabel('Unit 4 total')).toHaveValue('')
+  await page.getByRole('button', { name: 'Enter breakdown for Unit 4' }).click()
+  await page.getByLabel(/Unit 4 Activity 1/).fill('8')
+  await page.getByRole('button', { name: 'Use marks' }).click()
+  await expect(page.getByLabel(/Unit 4 Activity 1/)).toHaveValue('8')
+  await expect(page.getByLabel(/Unit 4 Activity 4 · Testing/)).toHaveValue('0')
+  const saved = await saveAndRead(page, server, 'unit4')
+  expect(saved.components.map((p: { mark: number | null }) => p.mark)).toEqual([8, null, null, null, 0, null])
+  expect(saved.grade).toBeNull()
+})
+
+test('first connection error is visible and unrelated Settings edits survive', async ({ page, server }) => {
+  await page.request.post(server + '/api/setup/finish', { data: {} })
+  await page.route('**/api/settings/ai/test', route => route.fulfill({
+    json: { ok: false, error: 'AI provider returned HTTP 401. Check your API key.' },
+  }))
+  await page.goto(server + '/settings')
+  await page.getByLabel('Your name').fill('Taylor')
+  const room = page.getByLabel('Room').first()
+  await room.fill('A12')
+  const limit = page.getByRole('slider')
+  await limit.press('ArrowLeft')
+  const provider = page.locator('#atlas-provider')
+  await provider.getByRole('button', { name: 'Online', exact: true }).click()
+  await provider.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('ollama')
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/settings/ai/test')),
+    provider.getByRole('button', { name: 'Save and test' }).click(),
+  ])
+  await expect(provider.getByRole('alert')).toContainText('HTTP 401')
+  await expect(provider.getByRole('alert')).toBeInViewport()
+  await expect(page.getByLabel('Your name')).toHaveValue('Taylor')
+  await expect(room).toHaveValue('A12')
+  await expect(limit).toHaveValue('55')
+})
+
+test('successful first test and top-bar mode changes keep Settings in sync', async ({ page, server }) => {
+  await page.request.post(server + '/api/setup/finish', { data: {} })
+  await page.route('**/api/settings/ai/test', route => route.fulfill({
+    json: { ok: true, model_label: 'Local test model' },
+  }))
+  await page.goto(server + '/settings')
+  const provider = page.locator('#atlas-provider')
+  const online = provider.getByRole('button', { name: 'Online', exact: true })
+  await online.click()
+  await provider.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('ollama')
+  await provider.getByRole('button', { name: 'Save and test' }).click()
+  await expect(provider.getByRole('status')).toContainText('Connected to Local test model')
+  await page.getByLabel('Your name').fill('Alex')
+  await provider.getByLabel('Base URL').fill('http://localhost:11435/v1')
+  const chip = page.locator('.mode-chip')
+  await chip.click()
+  await expect(provider.getByRole('button', { name: 'Offline', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await chip.click()
+  await expect(online).toHaveAttribute('aria-pressed', 'true')
+  await expect(provider.getByLabel('Base URL')).toHaveValue('http://localhost:11435/v1')
+  await expect(page.getByLabel('Your name')).toHaveValue('Alex')
+})

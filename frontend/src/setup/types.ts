@@ -32,4 +32,11 @@ export type SuggestedMarks = {
   source: string
 }
 export type Imports = { files: Starter[]; candidates: SuggestedMarks[] }
-export type Marks = Partial<Record<Unit, Record<string, number | null>>>
+export type Scores = Record<string, number | null>
+export type MarkDraft = {
+  expanded?: boolean
+  edited?: 'total' | 'breakdown'
+  total?: number | null
+  breakdown?: Scores
+}
+export type MarkDrafts = Partial<Record<Unit, MarkDraft>>

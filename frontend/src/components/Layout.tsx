@@ -12,6 +12,7 @@ import { cls, countdownParts, formatDateWithDay, formatTime, plural } from '../u
 import UploadModal from './UploadModal'
 import { Modal } from './ui'
 import { useToast } from './toast'
+import type { AIInfo } from './ProviderForm'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -62,7 +63,7 @@ export default function Layout() {
   const [cmdOpen, setCmdOpen] = useState(false)
   const [pending, setPending] = useState(0)
   const [session, setSession] = useState<any | null>(null)
-  const [ai, setAi] = useState<any | null>(null)
+  const [ai, setAi] = useState<AIInfo | null>(null)
   const [switchingMode, setSwitchingMode] = useState(false)
   const mainRef = useRef<HTMLDivElement>(null)
 
@@ -92,7 +93,7 @@ export default function Layout() {
   useEffect(() => {
     refreshSidebar()
     const onLib = () => refreshSidebar()
-    const onAi = () => refreshSidebar()
+    const onAi = ({ detail }: CustomEvent<AIInfo>) => setAi(detail)
     const onUpload = () => setUploadOpen(true)
     window.addEventListener('atlas:library-updated', onLib)
     window.addEventListener('atlas:ai-updated', onAi)
@@ -118,8 +119,7 @@ export default function Layout() {
     setSwitchingMode(true)
     try {
       const s = await patch('/settings', { ai_mode: next })
-      setAi(s.ai)
-      window.dispatchEvent(new CustomEvent('atlas:ai-updated'))
+      window.dispatchEvent(new CustomEvent('atlas:ai-updated', { detail: s.ai }))
       if (next === 'offline') toast('Offline mode on — no AI or web requests')
       else if (s.ai.configured) toast('Online mode on — AI and web are available')
       else toast('Online mode on — add your API key in Settings → AI', 'info')

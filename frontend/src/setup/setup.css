@@ -186,6 +186,7 @@
 .setup-unit-head h2 { display: flex; align-items: center; gap: 7px; }
 .setup-unit-head h2::before { content: ''; display: block; width: 9px; height: 9px; border-radius: 100%; background: var(--accent); }
 .setup-unit.unit3 h2::before { background: var(--purple); }
+.setup-unit > .setup-hint { margin: .2rem 0 .65rem; }
 .setup-score { display: flex; align-items: center; gap: .55rem; font-variant-numeric: tabular-nums; }
 .setup-score input { width: 4.6rem; text-align: center; appearance: textfield; -moz-appearance: textfield; padding-inline: 4px; }
 .setup-score input::-webkit-inner-spin-button, .setup-score input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

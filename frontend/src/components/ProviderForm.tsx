@@ -29,9 +29,14 @@ export type AIInfo = {
   has_key: boolean
   configured: boolean
 }
+declare global {
+  interface WindowEventMap {
+    'atlas:ai-updated': CustomEvent<AIInfo>
+  }
+}
 type Props = {
   initial: AIInfo
-  onSaved: (ai: AIInfo) => void
+  onSaved?: (ai: AIInfo) => void
   onNext?: () => void
   onBusy?: (busy: boolean) => void
 }
@@ -79,6 +84,15 @@ export default function ProviderForm({ initial, onSaved, onNext, onBusy }: Props
   const hasKey = sameAccount && initial.has_key
   const activeEndpoint = endpoints.find(e => e.url === form.base)
 
+  // The top bar can switch mode while the learner is editing this form.
+  useEffect(() => {
+    if (form.mode === initial.mode) return
+    setForm(current => ({ ...current, mode: initial.mode }))
+    setShow(false)
+    setNotice(null)
+    setFieldError(null)
+  }, [initial.mode])
+
   useEffect(() => {
     if (!notice) return
     const target = fieldError === 'key' ? keyRef : fieldError === 'model' ? modelRef
@@ -121,6 +135,13 @@ export default function ProviderForm({ initial, onSaved, onNext, onBusy }: Props
     setFieldError(field)
     setNotice({ error: true, text })
   }
+  const applySaved = (ai: AIInfo) => {
+    setForm(draft(ai))
+    setShow(false)
+    setKeyNotice('')
+    onSaved?.(ai)
+    window.dispatchEvent(new CustomEvent('atlas:ai-updated', { detail: ai }))
+  }
   const save = async (action: 'save' | 'test' | 'remove') => {
     if (busy) return
     setNotice(null)
@@ -147,20 +168,12 @@ export default function ProviderForm({ initial, onSaved, onNext, onBusy }: Props
           catch { fail('Check the JSON syntax before saving.', 'json'); return }
         }
       }
-      const saved = await put<{ ai: AIInfo }>('/settings/ai', body)
-      setForm(draft(saved.ai))
-      setShow(false)
-      setKeyNotice('')
-      onSaved(saved.ai)
-      window.dispatchEvent(new CustomEvent('atlas:ai-updated'))
+      const { ai } = await put<{ ai: AIInfo }>('/settings/ai', body)
+      applySaved(ai)
       if (action === 'test') {
         const result = await post('/settings/ai/test')
         if (!result.ok) throw new Error(result.error || 'Connection failed.')
-        if (result.ai) {
-          setForm(draft(result.ai))
-          onSaved(result.ai)
-          window.dispatchEvent(new CustomEvent('atlas:ai-updated'))
-        }
+        if (result.ai) applySaved(result.ai)
         setNotice({ text: ['Connected to ' + result.model_label + '.', result.note].filter(Boolean).join(' ') })
       } else if (action === 'remove') setNotice({ text: 'Saved key removed.' })
       else if (onNext) onNext()

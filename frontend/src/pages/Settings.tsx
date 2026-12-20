@@ -4,7 +4,7 @@ import {
   Check, Clock, Copy, HardDrive, Info, Loader2, Monitor, Moon, Palette, Pause, Play, RefreshCw,
   Save, Sparkles, Sun, User, CalendarDays, WandSparkles,
 } from 'lucide-react'
-import ProviderForm from '../components/ProviderForm'
+import ProviderForm, { type AIInfo } from '../components/ProviderForm'
 import { get, patch, post } from '../api'
 import { useTheme, type ThemePref } from '../theme'
 import { useToast } from '../components/toast'
@@ -40,8 +40,12 @@ export default function Settings() {
   }
   useEffect(() => {
     load()
-    window.addEventListener('atlas:ai-updated', load)
-    return () => window.removeEventListener('atlas:ai-updated', load)
+    // A provider save or a top-bar mode change must leave the other drafts alone.
+    const updateAI = ({ detail: ai }: CustomEvent<AIInfo>) => {
+      setData((current: any) => current && { ...current, ai })
+    }
+    window.addEventListener('atlas:ai-updated', updateAI)
+    return () => window.removeEventListener('atlas:ai-updated', updateAI)
   }, [])
   useEffect(() => {
     if (data && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'center' })
@@ -189,7 +193,7 @@ export default function Settings() {
               <div><h2 className="card-title"><Sparkles /> AI &amp; mode</h2><div className="card-sub">{ai.mode === 'offline' ? 'Offline study' : ai.provider_label + ' · ' + ai.model_label}</div></div>
               <span className={cls('badge', statusBadge.cls)}>{statusBadge.label}</span>
             </div>
-            <ProviderForm key={ai.mode} initial={ai} onSaved={saved => setData((d: any) => ({ ...d, ai: saved }))} />
+            <ProviderForm initial={ai} />
           </section>
 
           <section className="card card-pad">

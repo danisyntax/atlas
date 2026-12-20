@@ -1,78 +1,27 @@
-import { useRef } from 'react'
 import { ChevronDown, ChevronUp, Check, FileText } from 'lucide-react'
-import type { Grade, Imports, Marks, SuggestedMarks } from './types'
-
-function fields(unit: Grade) { return unit.parts || unit.components || [] }
-
-function initial(unit: Grade) {
-  if (unit.total_override != null || !fields(unit).some(f => f.mark != null)) return { total: unit.total_override }
-  return Object.fromEntries(fields(unit).map(f => [f.key, f.mark]))
-}
-
-function fromReport(candidate: SuggestedMarks) {
-  return Object.keys(candidate.breakdown).length ? candidate.breakdown : { total: candidate.total }
-}
-
-function savedBreakdown(unit: Grade) {
-  return Object.fromEntries(fields(unit).map(f => [f.key, f.mark]))
-}
-
-function suggestionFor(unit: Grade, imports: Imports) {
-  const options = imports.candidates.filter(c => c.unit_id === unit.id)
-  if (unit.total == null && options.length === 1 && options[0].confidence >= .9) return fromReport(options[0])
-  return undefined
-}
-
-// Only send what the learner chose or what a single strong report proposes.
-// Never replace a saved mark or a manual edit when more files are imported, and
-// never clear a recorded total just because its breakdown was opened and left untouched.
-export function proposedMarks(units: Grade[], imports: Imports, edits: Marks): Marks {
-  const result: Marks = {}
-  for (const unit of units) {
-    const edit = edits[unit.id]
-    if (edit) {
-      const untouched = !('total' in edit) && unit.total_override != null &&
-        fields(unit).every(p => (edit[p.key] ?? null) === (p.mark ?? null))
-      result[unit.id] = untouched ? { total: unit.total_override } : edit
-    } else {
-      const suggestion = suggestionFor(unit, imports)
-      if (suggestion) result[unit.id] = suggestion
-    }
-  }
-  return result
-}
+import { marksFor } from './marks'
+import type { Grade, Imports, MarkDraft, MarkDrafts, Scores } from './types'
 
 export default function MarksStep({ units, imports, edits, onChange }: {
-  units: Grade[]; imports: Imports; edits: Marks; onChange: (marks: Marks) => void
+  units: Grade[]; imports: Imports; edits: MarkDrafts; onChange: (marks: MarkDrafts) => void
 }) {
-  // Remember an unsaved breakdown when the learner flips to the total field and back.
-  const breakdownDrafts = useRef<Marks>({})
   return (
     <div className="setup-marks">
       {units.map(unit => {
-        // Display the learner's own choice first; recorded-total protection happens only when saving.
-        const values = (edits[unit.id] || suggestionFor(unit, imports) || initial(unit)) as Record<string, number | null>
-        const detail = !('total' in values)
-        const options = imports.candidates.filter(c => c.unit_id === unit.id)
-        const parts = fields(unit)
-        const complete = detail && parts.every(p => values[p.key] != null)
-        const sum = parts.reduce((n, p) => n + (values[p.key] || 0), 0)
-        const update = (marks: Record<string, number | null>) => onChange({ ...edits, [unit.id]: marks })
-        const toggleMode = () => {
-          if (detail) {
-            const kept = Object.fromEntries(parts.map(p => [p.key, values[p.key] ?? null]))
-            breakdownDrafts.current[unit.id] = kept
-            update({ total: complete ? Number(sum.toFixed(1)) : unit.total_override })
-          } else {
-            const remembered = breakdownDrafts.current[unit.id]
-            update(remembered && !('total' in remembered) ? remembered : savedBreakdown(unit))
-          }
-        }
-        const markInput = (key: string, name: string, max: number) => (
+        const draft = edits[unit.id]
+        const { parts, options, breakdown, expanded, total, useParts, sum } = marksFor(unit, imports, draft)
+        const shortName = (name: string) => name.split(' · ')[unit.id === 'unit3' ? 0 : 1]
+        const update = (patch: MarkDraft) => onChange({ ...edits, [unit.id]: { ...draft, ...patch } })
+        const setTotal = (value: number | null) => update({ expanded: false, edited: 'total', total: value, breakdown })
+        // A partial report updates only the indicated fields. Show every retained mark before Finish.
+        const setParts = (changes: Scores) => update({
+          expanded: true, edited: 'breakdown', breakdown: { ...breakdown, ...changes },
+        })
+        const markInput = (name: string, max: number, value: number | null, change: (n: number | null) => void) => (
           <span className="setup-score">
             <input type="number" inputMode="decimal" min={0} max={max} step="0.1" placeholder="–"
-              aria-label={name} value={values[key] ?? ''}
-              onChange={e => update({ ...values, [key]: e.target.value === '' ? null : Number(e.target.value) })} />
+              aria-label={name} value={value ?? ''}
+              onChange={e => change(e.target.value === '' ? null : Number(e.target.value))} />
             <span>/ {max}</span>
           </span>
         )
@@ -81,33 +30,47 @@ export default function MarksStep({ units, imports, edits, onChange }: {
             <div className="setup-unit-head">
               <div>
                 <h2>{unit.short}</h2>
-                <button type="button" className="setup-subtle" aria-expanded={detail} onClick={toggleMode}
-                  aria-label={(detail ? 'Use total for ' : 'Enter breakdown for ') + unit.short}>
-                  {detail ? <>Use total <ChevronUp size={14} /></> : <>Enter breakdown <ChevronDown size={14} /></>}
+                <button type="button" className="setup-subtle" aria-expanded={expanded}
+                  onClick={event => {
+                    const invalid = event.currentTarget.closest('section')?.querySelector<HTMLInputElement>('input:invalid')
+                    if (invalid) invalid.reportValidity()
+                    else update({ expanded: !expanded })
+                  }}
+                  aria-label={(expanded ? 'Use total for ' : 'Enter breakdown for ') + unit.short}>
+                  {expanded ? <>Use total <ChevronUp size={14} /></> : <>Enter breakdown <ChevronDown size={14} /></>}
                 </button>
               </div>
-              {detail ? <strong>{complete ? Number(sum.toFixed(1)) : '–'} / {unit.max_marks}</strong> :
-                <span className="setup-score">
-                  <input type="number" inputMode="decimal" min={0} max={unit.max_marks} step="0.1" placeholder="–"
-                    aria-label={unit.short + ' total'} value={values.total ?? ''}
-                    onChange={e => update({ total: e.target.value === '' ? null : Number(e.target.value) })} />
-                  <span>/ {unit.max_marks}</span>
-                </span>}
+              {expanded ? <strong>{total ?? '–'} / {unit.max_marks}</strong> :
+                markInput(unit.short + ' total', unit.max_marks, total, setTotal)}
             </div>
-            {detail && <div className="setup-breakdown">
-              {parts.map(p => <label key={p.key}>{p.name.split(' · ')[unit.id === 'unit3' ? 0 : 1]}
-                {markInput(p.key, unit.short + ' ' + p.name, p.max)}
+            {expanded && !useParts && total != null &&
+              <p className="setup-hint">Your total stays at {total}/{unit.max_marks} until you edit the breakdown.</p>}
+            {!expanded && useParts && total == null && <p className="setup-hint">
+              {sum == null ? 'Your partial breakdown will be kept unless you enter a total.'
+                : `Leaving this blank uses the breakdown of ${sum}/${unit.max_marks}.`}
+            </p>}
+            {!expanded && !useParts && draft?.edited === 'breakdown' &&
+              <p className="setup-hint">Only the total will be saved. Open the breakdown to save your individual marks.</p>}
+            {expanded && <div className="setup-breakdown">
+              {parts.map(p => <label key={p.key}>{shortName(p.name)}
+                {markInput(unit.short + ' ' + p.name, p.max, breakdown[p.key], value => setParts({ [p.key]: value }))}
               </label>)}
             </div>}
             {options.map((candidate, index) => {
-              const chosen = JSON.stringify(values) === JSON.stringify(fromReport(candidate))
+              const reported = parts.filter(p => candidate.breakdown[p.key] != null)
+              const chosen = reported.length
+                ? useParts && reported.every(p => breakdown[p.key] === candidate.breakdown[p.key])
+                : !useParts && total === candidate.total
               return (
                 <div className="setup-candidate" key={index}>
                   <FileText size={16} />
                   <span><strong>{candidate.source}</strong>
-                    {Math.round(candidate.confidence * 100)}% confidence · {candidate.total == null ? 'Partial breakdown' : candidate.total + '/' + unit.max_marks}
+                    {Math.round(candidate.confidence * 100)}% confidence · {candidate.total == null
+                      ? reported.map(p => shortName(p.name) + ' ' + candidate.breakdown[p.key] + '/' + p.max).join(', ')
+                      : candidate.total + '/' + unit.max_marks}
                   </span>
-                  <button type="button" className="setup-subtle" onClick={() => update(fromReport(candidate))} disabled={chosen}>
+                  <button type="button" className="setup-subtle" disabled={chosen}
+                    onClick={() => reported.length ? setParts(candidate.breakdown) : setTotal(candidate.total)}>
                     {chosen ? <><Check size={14} /> Applied</> : 'Use marks'}
                   </button>
                 </div>

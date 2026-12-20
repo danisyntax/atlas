@@ -8,9 +8,10 @@ import ProviderForm from '../components/ProviderForm'
 import { useTheme } from '../theme'
 import Backdrop from './Backdrop'
 import Appearance from './Appearance'
-import MarksStep, { proposedMarks } from './MarksStep'
+import MarksStep from './MarksStep'
+import { proposedMarks } from './marks'
 import StarterFiles from './StarterFiles'
-import type { Grade, Imports, Marks, SettingsData } from './types'
+import type { Grade, Imports, MarkDrafts, SettingsData } from './types'
 import './setup.css'
 
 const steps = [
@@ -31,7 +32,7 @@ export default function Setup({ settings, onFinish }: { settings: SettingsData; 
   const [ai, setAI] = useState(settings.ai)
   const [imports, setImports] = useState<Imports>({ files: [], candidates: [] })
   const [grades, setGrades] = useState<Grade[]>([])
-  const [edits, setEdits] = useState<Marks>({})
+  const [edits, setEdits] = useState<MarkDrafts>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)

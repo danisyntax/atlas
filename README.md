@@ -60,7 +60,9 @@ A centred, rounded macOS-style window over an illustrated alpine backdrop, with 
 1. **Welcome to Atlas** — optional name (“What should Atlas call you?”), and **Light / Dark / System** appearance with live previews. Saved on **Next**; the dashboard greeting adapts when a name is set and stays neutral when it is blank.
 2. **Choose how to study** — **Offline** (no AI or web requests at all) or **Online** with a provider, model, plan/endpoint, reasoning effort and API key, plus **Save and test**. The same form is used in **Settings → AI & mode**. Inline validation scrolls to and focuses the field that needs attention; switching provider or endpoint clears any typed or saved key so a secret never follows you to another host.
 3. **Bring your files** — **Add to Unit 3**, **Add to Unit 4** or **Sort a mix of files automatically** (files, folders and ZIPs; drag-and-drop works too). Files are uploaded and indexed immediately. Heuristic sorting auto-confirms only strong matches (≥ 90% confidence, Unit 3 or Unit 4); uncertain files appear under **Confirm N files** with their confidence score and need an explicit destination (Unit 3, Unit 4 or Inbox) before continuing. On separate AI setups an unchecked consent box enables sharing names and short excerpts with AI for uncertain files. Pending prompts auto-scroll into view and a status strip above the footer explains why **Next** is disabled.
-4. **Add your marks** — editable unit totals or full breakdowns. Clear mark suggestions extracted from your uploaded reports (e.g. `24/68`, `39/66`, labelled activities) appear with their source filename and confidence; only a single high-confidence suggestion auto-fills an empty unit, and **Use marks** applies any other. **Finish** saves marks and promotes the starter files to your Library in one transaction; pending files block completion with a clear message.
+4. **Add your marks** — enter a unit total or individual marks. A single high-confidence total or complete breakdown can fill an empty unit. Review the filename, confidence and scores before finishing. Partial reports require **Use marks** and update only the fields they contain. Check the remaining scores, which stay visible and editable. **Finish** saves marks and adds the starter files to your Library in one transaction once all pending files have a destination.
+
+Opening a breakdown preserves your reported total, even when older marks add up to a different number. Edit a component to use the breakdown, or choose **Use total** to keep a single number. Back and Next keep your drafts. A zero counts as a mark. Clearing a reported total restores any available breakdown, and the form shows what will be used.
 
 Opening the assistant from **Settings → Open setup** keeps existing data: profile and theme are prefilled, existing marks are never replaced unless you edit them, and the close button restores the previously saved appearance. A desktop browser keeps its own appearance choice; a new browser starts from the saved default.
 
@@ -98,7 +100,7 @@ Model catalogs change; the starter lists are editable starting points, not avail
 - Keys are stored **only in your local SQLite database** (`settings` table, plaintext — protect the `data/` folder) or supplied through `.env` for OpenCode. They are masked in every API response (`oc_••••5678`, or `••••` for very short values) and never sent back to the browser.
 - A saved key is scoped to its provider **and** endpoint. The only exception is the two official `https://opencode.ai/…` OpenCode endpoints, which share the key. Switching provider or changing a Custom/Ollama/OpenCode endpoint clears the saved key unless you paste a new one in the same save; changing the host of a typed-but-unsaved key clears the field with a notice.
 - Upstream error bodies are never returned to the browser (some providers echo credentials in error details); Atlas reports the HTTP status with a short hint instead. Redirects are not followed on AI requests.
-- **Save and test** / **Test connection** sends a tiny `OK` prompt and reports the model reply, or a plain error.
+- **Save and test** saves the selected provider and sends a short test prompt. The result appears in the same form. Your unsaved name, study limit and exam schedule stay in place.
 - AI providers receive the prompts and the document excerpts that Atlas includes for the chosen feature (Tutor sources, uncertain setup files when opted in, uploaded paper text for review analysis).
 
 ### Custom API JSON format
@@ -440,7 +442,7 @@ atlas/
     tests/                pytest suite (setup, providers, AI settings, graders, generators, review, progress, API)
   frontend/               React 18 + TypeScript + Vite + Motion + CodeMirror 6 + PDF.js + lucide-react
     src/
-      setup/              Setup assistant: Setup, Appearance, Backdrop, StarterFiles, MarksStep, types, setup.css
+      setup/              Setup, Appearance, Backdrop, StarterFiles, MarksStep, marks.ts, types, setup.css
       components/         Layout, ProviderForm + provider.css, UploadModal, PdfViewer, PdfThumb, PaperViewer,
                           UploadReviewModal, ScenarioBrief, UI kit, toasts
       pages/              Dashboard, Library, Learn, Lesson, Practice, ReviewHome, ReviewDetail, Tutor, Grades, Settings
@@ -448,7 +450,7 @@ atlas/
                           TrapsLab, FlashcardsLab
       styles.css          design tokens + shell + dashboard + sidebar collapse + mode pill
       pages.css           page/lab/review/PDF/exam-question/settings styles + responsive rules
-    e2e/setup.spec.ts     Playwright onboarding, offline Tutor and marks-totals suite
+    e2e/setup.spec.ts     Playwright tests for onboarding, marks, Settings and offline Tutor
     playwright.config.ts  chromium desktop, webkit phone (dark), firefox compact (reduced motion)
   seed_assets/            bundled files used by the legacy/demo fixture (not copied on fresh installs)
   scripts/start.py        cross-platform launcher (+ --preview isolation)
@@ -464,21 +466,22 @@ atlas/
 ### Tests
 
 ```bash
-# Backend — 63 tests
+# From the repository root
 cd backend
-.venv/bin/python -m pytest -q
+uv run --frozen python -m pytest -q
 
-# Combined browser suite — 9 cases across 3 engines/viewports
-cd frontend
+# Browser tests
+cd ../frontend
+npm ci
+npx playwright install chromium webkit firefox
 npm run test:setup          # builds into dist-test, then runs Playwright
-# first time on a new machine: npx playwright install chromium webkit firefox
 
 # Full production build
 npm run build
 ```
 
-- **Backend (`63 passed, 1 warning`)** — the warning is the existing Starlette TestClient/httpx deprecation. Covers: fresh-install defaults and legacy-profile preservation, rollback of invalid setup submissions, duplicate-only and unreadable imports, manual/auto/ZIP sorting and search-index consistency, conservative mark extraction, strict mark validation, reported-total vs breakdown precedence, provider presets and payload routing for all seven providers, custom JSON round trip against a local HTTP stub, key scoping/masking/clearing, lookalike-host protection, corrupt-config fallback, error redaction, offline mode zero-network tests, OpenCode billing auto-switch, reasoning echo, plus the existing grader, generator, review, progress, lesson, flashcard, trap, plan and API suites.
-- **Browser (`9 passed`)** — `frontend/e2e/setup.spec.ts` runs on Chromium 1366×820, WebKit 390×844 dark mobile and Firefox 320×568 reduced-motion. Each case spawns a disposable backend on a random port with a temporary database and cleared credentials. Cases cover the full first-launch journey (steps, back/next state, theme, unit-specific and mixed imports, uncertain file confirmation + pending notice, PDF marks extraction, overriding with zero, dashboard/grades persistence, reopening and closing setup), custom API JSON validation + offline Tutor with zero external requests + blank scores, and recorded-total protection/breakdown-draft preservation.
+- **Backend** tests cover fresh installs, existing profiles, transactional saves, Library imports, ZIPs, report extraction and grade calculations. Provider tests check all seven presets, custom JSON against a local HTTP stub, key scoping and masking, error redaction and offline behaviour. The suite also exercises grading, practice generators, reviews, progress, lessons, flashcards and study plans.
+- **Browser** tests run in desktop Chromium (1366×820), dark mobile WebKit (390×844) and compact Firefox with reduced motion (320×568). Each case starts an isolated server with a temporary database and cleared credentials. Tests cover the setup journey, file confirmation, PDF extraction, conflicting and partial reports, zero and blank marks, draft persistence, offline Tutor, custom JSON and connection results in Settings.
 - Additional layout auditing was run during development against a fresh profile across 8 pages + reopened setup at 6 viewport/theme combinations (desktop/tablet/phone/320 px, light/dark): zero horizontal overflow and zero console/page errors.
 
 ---
