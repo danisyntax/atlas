@@ -213,8 +213,8 @@ export default function Tutor() {
             {showEmpty && !loadingConv && (
               <div className="tutor-empty">
                 <div className="tutor-orb"><Sparkles /></div>
-                <h2>Ask Atlas about Units 3 &amp; 4</h2>
-                <p>Short, ADHD-friendly answers grounded in your confirmed library files, built-in lessons and examiner reports. When you allow it, Atlas can search the web — and if you’re offline, it uses your units only.</p>
+                <h2>Ask Atlas about your units &amp; textbooks</h2>
+                <p>Short, ADHD-friendly answers grounded in your Unit 3 &amp; 4 files, full textbooks &amp; general IT files in Inbox, built-in lessons and examiner reports. When you allow it, Atlas can search the web — and if you’re offline, it uses your library only.</p>
                 <div className="tutor-suggestions">
                   {currentSuggestions.slice(0, 4).map((s) => (
                     <button key={s} className="tutor-suggestion" onClick={() => send(s)}>
@@ -253,6 +253,7 @@ export default function Tutor() {
                               <button key={s.id} className="source-chip" onClick={() => goSource(s)} title={s.locator}>
                                 {s.kind === 'file' ? <FileText size={12} /> : s.kind === 'lesson' ? <GraduationCap size={12} /> : <Lightbulb size={12} />}
                                 <b>{s.id}</b> {s.title}
+                                {s.scope === 'general' && <span className="badge" style={{ marginLeft: 4, fontSize: 10, padding: '1px 5px', background: 'rgba(15,118,110,0.14)', color: 'inherit' }}>General</span>}
                               </button>
                             ))}
                           </div>

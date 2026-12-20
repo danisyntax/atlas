@@ -66,6 +66,27 @@ export interface GradeFeedback {
   attempt?: { id: number; created_at: string }
 }
 
+export interface ArchiveEntry {
+  name: string
+  rel_path: string
+  ext: string
+  size: number
+  status: 'in_library' | 'duplicate' | 'skipped' | 'missing'
+  file_id?: string | null
+  unit_id?: UnitId | null
+  assignment?: string | null
+  sort_status?: 'pending' | 'confirmed' | 'inbox' | null
+  preview_type?: string | null
+  note?: string
+}
+
+export interface ArchiveSummary {
+  total: number
+  in_library: number
+  duplicates: number
+  skipped: number
+}
+
 export interface LibraryFile {
   id: string
   pack_id?: string
@@ -90,6 +111,9 @@ export interface LibraryFile {
   chunk_count?: number
   truncated_preview?: boolean
   pack?: any
+  archive_files?: ArchiveEntry[]
+  archive_summary?: ArchiveSummary
+  parent_archive?: { id: string | null; name: string }
 }
 
 export interface SourcePack {
@@ -124,7 +148,8 @@ export interface Source {
   file_id?: string
   lesson_id?: string
   url?: string
-  unit_id?: string
+  unit_id?: string | null
+  scope?: string
   snippet?: string
 }
 

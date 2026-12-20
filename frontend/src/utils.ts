@@ -74,11 +74,18 @@ export function countdownParts(targetIso: string, now: Date = new Date()): { day
   }
 }
 
-export function unitLabel(unitId?: string): string {
+export function unitLabel(unitId?: string | null): string {
   if (unitId === 'unit4') return 'Unit 4'
   if (unitId === 'unit3') return 'Unit 3'
-  if (unitId === 'inbox') return 'Inbox'
+  if (unitId === 'inbox') return 'Inbox · General'
   return ''
+}
+
+export function unitColor(unitId?: string | null): 'blue' | 'purple' | 'teal' | 'gray' {
+  if (unitId === 'unit4') return 'blue'
+  if (unitId === 'unit3') return 'purple'
+  if (unitId === 'inbox') return 'teal'
+  return 'gray'
 }
 
 export function fileIconKind(ext: string): string {
