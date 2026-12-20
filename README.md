@@ -22,6 +22,8 @@ Atlas turns your notes, mocks, examiner reports and lessons into a focused revis
 
 **Requirements:** Python 3.12 with [uv](https://docs.astral.sh/uv/), plus Node.js 20+ / npm to build the interface. The launcher installs missing Python and frontend dependencies on its first run.
 
+**Upgrading an existing checkout?** Run `npm ci` in `frontend/` to install the versions in the updated lockfile, then start Atlas from the repository root. Your profile and Library stay in the data folder.
+
 ```bash
 cd /path/to/atlas
 
