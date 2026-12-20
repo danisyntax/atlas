@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
 
+from . import providers
+
 from .config import (
     OPENCODE_API_BASE_URL,
     OPENCODE_API_KEY,
@@ -17,7 +19,7 @@ from .config import (
     OPENCODE_MODEL,
     WEB_ENABLED,
 )
-from .db import get_content, get_setting, json_load, now_iso
+from .db import get_content, get_setting, json_load, now_iso, set_setting
 
 EFFORT_OPTIONS = ["default", "low", "high", "max"]
 EFFORT_LABELS = {"default": "Default", "low": "Low", "high": "High", "max": "Max"}
@@ -44,14 +46,7 @@ MODEL_PRESETS = [
 ]
 
 # Effective AI config. DB settings (entered on the Settings page) override .env.
-_RUNTIME: dict[str, Any] = {
-    "mode": "online",
-    "api_key": OPENCODE_API_KEY,
-    "key_source": "env" if OPENCODE_API_KEY else "none",
-    "base_url": OPENCODE_BASE_URL,
-    "model": OPENCODE_MODEL,
-    "effort": "default",
-}
+_RUNTIME: dict[str, Any] = {}
 _LOCAL = threading.local()
 
 
@@ -59,39 +54,118 @@ def _mask_key(key: str) -> str:
     if not key:
         return ""
     if len(key) <= 8:
-        return "••••" + key[-2:]
+        return "••••"
     return f"{key[:3]}••••{key[-4:]}"
 
 
-def reload_runtime(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """Read effective AI settings: database values first, .env as fallback."""
-    mode = "online"
-    db_key = db_model = db_effort = db_base = ""
-    if conn is not None:
-        try:
-            raw_mode = get_setting(conn, "ai_mode", None)
-            if raw_mode in MODE_OPTIONS:
-                mode = str(raw_mode)
-            db_key = str(get_setting(conn, "ai_api_key", "") or "").strip()
-            db_model = str(get_setting(conn, "ai_model", "") or "").strip()
-            db_effort = str(get_setting(conn, "ai_effort", "") or "").strip()
-            db_base = str(get_setting(conn, "ai_base_url", "") or "").strip()
-        except sqlite3.Error:
-            pass
-    if db_key:
-        key, source = db_key, "settings"
-    elif OPENCODE_API_KEY:
+def _read_config(conn: sqlite3.Connection | None) -> dict[str, Any]:
+    """Read the effective config defensively so stale or hand-edited rows never crash startup."""
+    def read(key: str, fallback: Any) -> Any:
+        return get_setting(conn, "ai_" + key, fallback) if conn is not None else fallback
+
+    provider = read("provider", "opencode")
+    if not isinstance(provider, str) or provider not in providers.PRESETS:
+        provider = "opencode"
+    preset = providers.PRESETS[provider]
+    mode = read("mode", "online")
+    if mode not in MODE_OPTIONS:
+        mode = "online"
+    effort = read("effort", "default")
+    if effort not in EFFORT_OPTIONS:
+        effort = "default"
+    protocol = preset["protocol"]
+    template: Any = {}
+    if provider == "custom":
+        requested = read("protocol", "chat")
+        protocol = requested if requested in ("chat", "responses", "json") else "chat"
+        if protocol == "json":
+            candidate = read("template", {})
+            try:
+                providers.validate_template(candidate)
+                template = candidate
+            except ValueError:
+                protocol, template = "chat", {}
+    base = read("base_url", "")
+    base = base.strip().rstrip("/") if isinstance(base, str) else ""
+    if not base:
+        base = preset["url"]
+    if provider not in ("custom", "opencode", "ollama") and base != preset["url"]:
+        # Built-in providers only talk to their own official endpoint.
+        base = preset["url"]
+    try:
+        providers.validate_endpoint(base)
+    except ValueError:
+        base = preset["url"]
+    key = read("api_key", "")
+    key = key.strip() if isinstance(key, str) else ""
+    source = "settings" if key else "none"
+    if not key and OPENCODE_API_KEY and providers.key_scope(provider, base) == providers.key_scope("opencode", OPENCODE_BASE_URL):
         key, source = OPENCODE_API_KEY, "env"
-    else:
-        key, source = "", "none"
-    _RUNTIME.update({
-        "mode": mode,
-        "api_key": key,
-        "key_source": source,
-        "base_url": (db_base or OPENCODE_BASE_URL).rstrip("/"),
-        "model": db_model or OPENCODE_MODEL,
-        "effort": db_effort if db_effort in EFFORT_OPTIONS else "default",
-    })
+    model = read("model", "")
+    if not isinstance(model, str) or not model.strip() or len(model) > 160 or any(ch.isspace() for ch in model.strip()):
+        model = (preset["models"] or [""])[0]
+    return {
+        "provider": provider, "mode": mode, "base_url": base, "model": model.strip(),
+        "api_key": key, "key_source": source, "effort": effort,
+        "protocol": protocol, "template": template,
+    }
+
+
+def save_config(conn: sqlite3.Connection, body: dict[str, Any]) -> None:
+    current = _read_config(conn)
+    provider = body.get("provider", current["provider"])
+    if not isinstance(provider, str) or provider not in providers.PRESETS:
+        raise ValueError("Unknown AI provider")
+    preset = providers.PRESETS[provider]
+    changed = provider != current["provider"]
+    mode = body.get("mode", current["mode"])
+    effort = body.get("effort", "default" if changed else current["effort"])
+    if mode not in MODE_OPTIONS or effort not in EFFORT_OPTIONS:
+        raise ValueError("Invalid AI mode or reasoning effort")
+    model = body.get("model", (preset["models"] or [""])[0] if changed else current["model"])
+    if not isinstance(model, str) or not model.strip() or len(model) > 160 or any(ch.isspace() for ch in model.strip()):
+        raise ValueError("Enter a model ID without spaces.")
+    base = body.get("base_url", preset["url"] if changed else current["base_url"])
+    if not isinstance(base, str):
+        raise ValueError("Enter an endpoint URL.")
+    base = base.strip().rstrip("/") or preset["url"]
+    providers.validate_endpoint(base)
+    if provider not in ("custom", "opencode", "ollama") and base != preset["url"]:
+        raise ValueError("Choose Custom API to change the endpoint.")
+    protocol = preset["protocol"]
+    template = {}
+    if provider == "custom":
+        protocol = body.get("protocol", preset["protocol"] if changed else current["protocol"])
+        if protocol not in ("chat", "responses", "json"):
+            raise ValueError("Select Chat Completions, Responses or custom JSON.")
+        if protocol == "json":
+            template = body.get("template", current["template"])
+            providers.validate_template(template)
+
+    new_scope = providers.key_scope(provider, base)
+    old_scope = providers.key_scope(current["provider"], current["base_url"])
+    key = body.get("api_key") or ""
+    if not isinstance(key, str):
+        raise ValueError("Invalid API key")
+    key = key.strip()
+    if body.get("clear_key"):
+        set_setting(conn, "ai_api_key", "")
+    elif key and "•" not in key:
+        if len(key) > 1024 or not key.isascii() or not key.isprintable() or any(ch.isspace() for ch in key):
+            raise ValueError("Invalid API key")
+        set_setting(conn, "ai_api_key", key)
+    elif new_scope != old_scope:
+        set_setting(conn, "ai_api_key", "")
+    for name, value in {
+        "provider": provider, "mode": mode, "model": model.strip(), "base_url": base, "effort": effort,
+        "protocol": protocol, "template": template,
+    }.items():
+        set_setting(conn, "ai_" + name, value)
+
+
+def reload_runtime(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
+    """Database values override the OpenCode environment for this installation."""
+    _RUNTIME.update(_read_config(conn))
     return dict(_RUNTIME)
 
 
@@ -132,7 +206,9 @@ class AIError(Exception):
 
 
 def ai_configured() -> bool:
-    return _RUNTIME["mode"] == "online" and bool(_RUNTIME["api_key"])
+    return _RUNTIME["mode"] == "online" and bool(
+        _RUNTIME["api_key"] or providers.PRESETS[_RUNTIME["provider"]].get("key_optional")
+    )
 
 
 def _normalize_base(url: str | None) -> str:
@@ -142,9 +218,9 @@ def _normalize_base(url: str | None) -> str:
 def endpoint_kind(base_url: str | None = None) -> str:
     """Classify the configured base URL as an OpenCode Go, OpenCode API or custom endpoint."""
     b = _normalize_base(base_url if base_url is not None else _RUNTIME["base_url"]).lower()
-    if b == _normalize_base(OPENCODE_GO_BASE_URL).lower() or "/go/" in b or b.endswith("/go/v1"):
+    if b == _normalize_base(OPENCODE_GO_BASE_URL).lower():
         return "go"
-    if b == _normalize_base(OPENCODE_API_BASE_URL).lower() or b.endswith("/inference/openai/v1") or b.endswith("/zen/v1"):
+    if b == _normalize_base(OPENCODE_API_BASE_URL).lower():
         return "api"
     return "custom"
 
@@ -152,7 +228,7 @@ def endpoint_kind(base_url: str | None = None) -> str:
 def alternate_base_url(base_url: str) -> str | None:
     """The other official OpenCode billing endpoint for the same key, when on opencode.ai."""
     b = _normalize_base(base_url)
-    if "opencode.ai" not in b.lower():
+    if b not in providers.OPENCODE_ENDPOINTS or any(urlparse(url).hostname != "opencode.ai" for url in providers.OPENCODE_ENDPOINTS):
         return None
     kind = endpoint_kind(b)
     if kind == "go":
@@ -174,9 +250,12 @@ def _is_plan_mismatch(text: str) -> bool:
 
 
 def _provider_headers(cfg: dict[str, Any]) -> dict[str, str]:
-    headers = {"Authorization": f"Bearer {cfg['api_key']}", "Content-Type": "application/json"}
-    base = (cfg.get("base_url") or "").lower()
-    if "opencode.ai" in base:
+    headers = {"Content-Type": "application/json"}
+    if cfg["api_key"]:
+        template = cfg.get("template", {})
+        header = template.get("key_header", "Authorization")
+        headers[header] = template.get("key_prefix", "Bearer ") + cfg["api_key"]
+    if cfg["provider"] == "opencode" and urlparse(cfg["base_url"]).hostname == "opencode.ai":
         # OpenCode asks non-TUI clients to identify themselves and send a stable session id.
         headers["User-Agent"] = OPENCODE_USER_AGENT
         headers["x-opencode-session"] = OPENCODE_SESSION_ID
@@ -186,7 +265,7 @@ def _provider_headers(cfg: dict[str, Any]) -> dict[str, str]:
 def ai_info() -> dict[str, Any]:
     cfg = _RUNTIME
     online_mode = cfg["mode"] == "online"
-    configured = online_mode and bool(cfg["api_key"])
+    configured = ai_configured()
     if not online_mode:
         status = "offline"
     elif configured:
@@ -195,6 +274,11 @@ def ai_info() -> dict[str, Any]:
         status = "needs-key"
     kind = endpoint_kind(cfg["base_url"])
     return {
+        "provider": cfg["provider"],
+        "provider_label": providers.PRESETS[cfg["provider"]]["label"],
+        "providers": [{"id": key, **preset} for key, preset in providers.PRESETS.items()],
+        "protocol": cfg["protocol"], "template": cfg["template"] or None,
+        "template_example": providers.JSON_EXAMPLE,
         "mode": cfg["mode"],
         "online_mode": online_mode,
         "configured": configured,
@@ -215,16 +299,7 @@ def ai_info() -> dict[str, Any]:
 
 
 def build_chat_payload(messages: list[dict[str, str]], temperature: float = 0.2, max_tokens: int = 900, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    cfg = cfg or _RUNTIME
-    payload: dict[str, Any] = {
-        "model": cfg["model"],
-        "messages": messages,
-        "temperature": temperature,
-        "max_tokens": max_tokens,
-    }
-    if cfg["effort"] in ("low", "high", "max"):
-        payload["reasoning_effort"] = cfg["effort"]
-    return payload
+    return providers.build_payload(cfg or _RUNTIME, messages, temperature, max_tokens)
 
 
 def _reset_last_meta() -> None:
@@ -250,47 +325,39 @@ def _chat_request(cfg: dict[str, Any], payload: dict[str, Any], base_url: str) -
     headers = _provider_headers({**cfg, "base_url": base_url})
     try:
         with httpx.Client(timeout=120.0) as client:
-            resp = client.post(f"{_normalize_base(base_url)}/chat/completions", headers=headers, json=payload)
+            resp = client.post(providers.request_url(_normalize_base(base_url), cfg), headers=headers, json=payload)
     except httpx.HTTPError as exc:
         raise AIError(f"network error: {type(exc).__name__}") from exc
-    if resp.status_code >= 400:
-        raw = resp.text or ""
-        short = raw[:240].replace("\n", " ")
-        err = AIError(f"AI provider returned HTTP {resp.status_code}: {short}")
-        setattr(err, "plan_mismatch", _is_plan_mismatch(raw))
+    if resp.status_code >= 300:
+        # Some providers echo credentials in error details. Do not return the upstream body.
+        hints = {401: "Check your API key.", 403: "Check model access.", 404: "Check the endpoint and model.",
+                 429: "Rate limit reached. Try again later."}
+        err = AIError(f"AI provider returned HTTP {resp.status_code}. {hints.get(resp.status_code, '')}".strip())
+        setattr(err, "plan_mismatch", cfg["provider"] == "opencode" and _is_plan_mismatch(resp.text or ""))
         raise err
     try:
-        data = resp.json()
-        message = data["choices"][0]["message"]
-        content = message.get("content")
-        if isinstance(content, list):
-            content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
-        reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
-        if isinstance(reasoning, list):
-            reasoning = "".join(str(part.get("text", "")) for part in reasoning if isinstance(part, dict))
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("empty content")
-        return content.strip(), str(reasoning or "")
-    except AIError:
-        raise
-    except Exception as exc:
-        raise AIError("unexpected response format from AI provider") from exc
+        return providers.parse_response(resp.json(), cfg)
+    except (ValueError, TypeError, IndexError, KeyError, AttributeError) as exc:
+        raise AIError("Unexpected response format. Check the API format and response path.") from exc
 
 
 def chat_completion(messages: list[dict[str, str]], temperature: float = 0.2, max_tokens: int = 900, base_url_override: str | None = None) -> str:
     _reset_last_meta()
     if _RUNTIME["mode"] == "offline":
         raise AIError("Atlas is in Offline mode — switch to Online in the top bar to use AI.")
-    if not _RUNTIME["api_key"]:
-        raise AIError("No API key configured — add your OpenCode API key in Settings → AI.")
+    if not ai_configured():
+        raise AIError("No API key configured — add your provider’s API key in Settings → AI.")
     cfg = dict(_RUNTIME)
     if base_url_override:
-        cfg["base_url"] = _normalize_base(base_url_override)
+        override = _normalize_base(base_url_override)
+        if providers.key_scope(cfg["provider"], cfg["base_url"]) != providers.key_scope(cfg["provider"], override):
+            raise AIError("Configure the new endpoint and its credentials in Settings.")
+        cfg["base_url"] = override
     cfg["base_url"] = _normalize_base(cfg["base_url"])
     payload = build_chat_payload(messages, temperature, max_tokens, cfg)
     primary = cfg["base_url"]
     candidates = [primary]
-    alt = alternate_base_url(primary)
+    alt = alternate_base_url(primary) if cfg["provider"] == "opencode" else None
     if alt and alt != primary:
         candidates.append(alt)
     last_err: AIError | None = None
@@ -757,7 +824,7 @@ def _local_answer(conn: sqlite3.Connection, message: str, local_sources: list[di
     elif offline_mode:
         lines.append("> **Offline mode** — AI and web search are switched off. This is a summary of your local sources.\n")
     elif not ai_configured():
-        lines.append("> **No API key yet** — add your OpenCode API key in Settings → AI for full AI answers. This is a summary of your sources.\n")
+        lines.append("> **No API key yet** — add your provider’s API key in Settings → AI for full AI answers. This is a summary of your sources.\n")
     if local_sources:
         lines.append("**From your Units 3 & 4 sources**\n")
         for idx, s in enumerate(local_sources[:3], 1):
@@ -781,7 +848,7 @@ def _local_answer(conn: sqlite3.Connection, message: str, local_sources: list[di
     elif web_requested and not online:
         lines.append("_No internet access detected, so I used your local sources only._\n")
     if not local_sources and not web_results:
-        lines.append("Try uploading/confirming a file in **Library**, switching to Online mode, or adding your OpenCode API key in **Settings → AI**.")
+        lines.append("Try uploading/confirming a file in **Library**, switching to Online mode, or adding your provider’s API key in **Settings → AI**.")
     return "\n".join(lines).strip()
 
 
@@ -834,12 +901,12 @@ def tutor_reply(
         if not context_parts:
             context_parts.append("No matching local sources were found. Say so, then give a clearly labelled general explanation.")
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-        opencode_gateway = "opencode.ai" in _RUNTIME["base_url"]
+        opencode_gateway = _RUNTIME["provider"] == "opencode" and providers.protocol(_RUNTIME) == "chat"
         for h in history[-8:]:
             if h.get("role") in ("user", "assistant") and h.get("content"):
                 item: dict[str, Any] = {"role": h["role"], "content": h["content"][:4000]}
                 # OpenCode's inference gateway requires reasoning_content on earlier assistant turns.
-                if h["role"] == "assistant" and (h.get("reasoning") or opencode_gateway):
+                if h["role"] == "assistant" and (opencode_gateway or (_RUNTIME["provider"] == "deepseek" and h.get("reasoning"))):
                     item["reasoning_content"] = h.get("reasoning") or ""
                 messages.append(item)
         messages.append({

@@ -409,13 +409,13 @@ export default function ReviewDetail() {
                 ) : !ai.configured ? (
                   <div className="ai-mode-note">
                     <Info size={15} />
-                    <span>You’re in Online mode, but no API key is saved yet. Add your OpenCode key in Settings → AI to analyse papers automatically.</span>
+                    <span>You’re in Online mode, but no API key is saved yet. Add your provider’s API key in Settings → AI to analyse papers automatically.</span>
                     <button className="btn btn-secondary btn-sm" onClick={() => navigate('/settings#ai')}><Settings /> Add API key</button>
                   </div>
                 ) : (
                   <div className="ai-mode-note ok">
                     <Sparkles size={15} />
-                    <span>Connected to <strong>{ai.model_label}</strong> at <strong>{String(ai.effort)}</strong> effort. Your key stays on this Mac.</span>
+                    <span>Connected to <strong>{ai.model_label}</strong> at <strong>{String(ai.effort)}</strong> effort. </span>
                     <button className="btn btn-ghost btn-sm" onClick={() => navigate('/settings#ai')}><Settings /> Change</button>
                   </div>
                 )}

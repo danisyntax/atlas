@@ -82,7 +82,8 @@ export default function Layout() {
     get('/library/overview').then((d) => setPending(d?.storage?.pending_sort || 0)).catch(() => {})
     get('/settings').then((s) => {
       const now = Date.now()
-      const next = (s.sessions || []).find((x: any) => new Date(x.end_iso).getTime() >= now)
+      const next = (s.sessions || []).filter((x: any) => new Date(x.end_iso).getTime() >= now)
+        .sort((a: any, b: any) => a.start_iso.localeCompare(b.start_iso))[0]
       setSession(next || null)
       setAi(s.ai || null)
     }).catch(() => {})
@@ -120,7 +121,7 @@ export default function Layout() {
       setAi(s.ai)
       window.dispatchEvent(new CustomEvent('atlas:ai-updated'))
       if (next === 'offline') toast('Offline mode on — no AI or web requests')
-      else if (s.ai.has_key) toast('Online mode on — AI and web are available')
+      else if (s.ai.configured) toast('Online mode on — AI and web are available')
       else toast('Online mode on — add your API key in Settings → AI', 'info')
     } catch (e: any) {
       toast(e.message || 'Could not switch mode', 'error')
@@ -187,7 +188,7 @@ export default function Layout() {
               </span>
             </div>
             <div className="sidebar-exam-title">{session.label}</div>
-            <div className="sidebar-exam-meta">{formatDateWithDay(session.date)} · {formatTime(session.start_time)} · {session.room}</div>
+            <div className="sidebar-exam-meta">{formatDateWithDay(session.date)} · {formatTime(session.start_time)}{session.room && ' · ' + session.room}</div>
           </button>
         )}
 

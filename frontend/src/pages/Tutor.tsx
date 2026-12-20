@@ -202,7 +202,7 @@ export default function Tutor() {
               <span>
                 {offlineMode
                   ? 'Offline mode is on: answers use your units and built-in lessons only, with no AI or web requests.'
-                  : 'Online mode is on but there’s no API key yet — answers are local source summaries. Add your OpenCode key in Settings → AI, or switch to Offline in the top bar.'}
+                  : 'Online mode is on but there’s no API key yet — answers are local source summaries. Add your provider’s API key in Settings → AI, or switch to Offline in the top bar.'}
               </span>
               <button className="btn btn-ghost btn-sm" onClick={() => navigate('/settings#ai')}>AI settings <ArrowUpRight /></button>
             </div>

@@ -20,6 +20,9 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture(scope="session")
 def client():
+    # Existing regression tests exercise the original fully populated study workspace.
+    from app.seed import init_db
+    init_db(run_library_seed=True)
     with TestClient(app) as c:
         yield c
 

@@ -103,9 +103,9 @@ export default function Dashboard() {
     <div className="page dashboard">
       <div className="dash-greeting">
         <div>
-          <h1 className="page-title">{greeting}, {data.user_name}.</h1>
+          <h1 className="page-title">{greeting}{data.user_name && ', ' + data.user_name}.</h1>
           <p className="page-sub">
-            {dateLabel} · {daysToU4 !== null ? `${daysToU4} day${daysToU4 === 1 ? '' : 's'} until Unit 4 begins.` : 'Exam season is here.'} One focused hour is enough today.
+            {dateLabel}{daysToU4 !== null && ` · ${daysToU4} day${daysToU4 === 1 ? '' : 's'} until your next Unit 4 session`}
           </p>
         </div>
         <div className="dash-greeting-actions">
@@ -119,7 +119,7 @@ export default function Dashboard() {
           <div className="nextup-top">
             <span className="nextup-kicker"><span className="pulse-dot" /> Next assessment</span>
             <span className="chip" style={{ background: 'rgba(255,255,255,.12)', borderColor: 'rgba(255,255,255,.16)', color: 'rgba(255,255,255,.82)' }}>
-              {nextSession ? `${nextSession.unit_id === 'unit4' ? 'Unit 4' : 'Unit 3'} · ${nextSession.code}` : 'All done'}
+              {nextSession ? `${nextSession.unit_id === 'unit4' ? 'Unit 4' : 'Unit 3'} · ${nextSession.code}` : sessions.length ? 'All done' : 'No dates yet'}
             </span>
           </div>
           {nextSession ? (
@@ -131,9 +131,9 @@ export default function Dashboard() {
                 </div>
                 <h2 className="nextup-title">{nextSession.unit_id === 'unit4' ? 'Software Design & Development Project' : 'Planning & Management of Computing Projects'}</h2>
                 <div className="nextup-meta">
-                  <span><Calendar /> {formatDateWithDay(nextSession.date)} 2027</span>
+                  <span><Calendar /> {formatDateWithDay(nextSession.date)} {nextSession.date.slice(0, 4)}</span>
                   <span><Clock /> {formatTime(nextSession.start_time)} – {formatTime(nextSession.end_time)}</span>
-                  <span><MapPin /> Room {nextSession.room}</span>
+                  {nextSession.room && <span><MapPin /> Room {nextSession.room}</span>}
                 </div>
               </div>
               <div className="nextup-bottom">
@@ -145,9 +145,19 @@ export default function Dashboard() {
                 <button className="btn btn-glass" onClick={() => navigate('/grades')}>Exam schedule <ArrowRight /></button>
               </div>
             </>
+          ) : !sessions.length ? (
+            <>
+              <div className="nextup-main">
+                <h2 className="nextup-title">When are your exams?</h2>
+                <p style={{ marginTop: 8 }}>Add the dates you know to see your countdown and plan revision around each session.</p>
+              </div>
+              <div className="nextup-bottom">
+                <button className="btn btn-glass" onClick={() => navigate('/settings#sessions')}><Calendar /> Add exam dates</button>
+              </div>
+            </>
           ) : (
             <div className="nextup-main">
-              <h2 className="nextup-title">Both assessments are behind you.</h2>
+              <h2 className="nextup-title">Your scheduled sessions are complete.</h2>
               <p style={{ color: 'rgba(255,255,255,.75)', marginTop: 8 }}>Use the library and tutor whenever you want to keep your skills sharp.</p>
             </div>
           )}
@@ -250,7 +260,7 @@ export default function Dashboard() {
         <div className="card-header">
           <div>
             <h2 className="card-title"><History /> Study log</h2>
-            <div className="card-sub">Saved to this Mac the moment you act — works identically in Offline and Online mode. Matching plan tasks tick automatically.</div>
+            <div className="card-sub">Atlas saves your progress locally as you study. Matching plan tasks tick automatically.</div>
           </div>
           <span className="badge green"><CheckCircle2 size={12} /> Saved locally</span>
         </div>
@@ -310,32 +320,32 @@ export default function Dashboard() {
             <div className="unit-card-score-row">
               <div className="unit-card-score">{u.total !== null && u.total !== undefined ? u.total : '—'} <small>/ {u.max_marks}</small></div>
               <span className="badge green" style={{ marginBottom: 5 }}>Target D · {u.target_distinction}</span>
-              {u.id === 'unit4' && <span className="badge outline" style={{ marginBottom: 5 }}>Baseline {u.baseline_total}</span>}
+              {u.has_marks && !u.complete && <span className="badge outline">Partial score</span>}
             </div>
             <div>
               <div className="unit-card-title">{u.title}</div>
-              <div className="card-sub" style={{ marginTop: 3 }}>{u.exam_window} · {u.sessions_summary}</div>
+              <div className="card-sub" style={{ marginTop: 3 }}>{u.exam_window && u.exam_window + ' · '}{u.sessions_summary}</div>
             </div>
             <Progress value={u.total || 0} max={u.max_marks} variant={u.id === 'unit3' ? 'purple' : undefined} marker={u.target_distinction} />
             <div className="unit-card-foot">
               <span>{u.total !== null && u.total !== undefined ? (u.target_gap > 0 ? `${u.target_gap} marks to Distinction target` : 'At or above Distinction target') : 'Add a mock mark to start projecting'}</span>
-              <button className="btn btn-ghost btn-sm" onClick={() => navigate('/grades')}>{u.id === 'unit3' && u.total === null ? 'Add marks' : 'Open grades'} <ChevronRight /></button>
+              <button className="btn btn-ghost btn-sm" onClick={() => navigate('/grades')}>{u.total === null ? 'Add marks' : 'Open grades'} <ChevronRight /></button>
             </div>
-            {u.id === 'unit4' && (
+            {u.id === 'unit4' && u.total_override == null && (
               <div className="unit-components-mini">
                 {u.components.map((comp: any) => (
                   <div className="mini-bar-row" key={comp.key}>
                     <span>{comp.name.split('· ')[1] || comp.name}</span>
                     <div className="progress"><span style={{ width: `${comp.pct}%`, background: comp.pct < 40 ? 'linear-gradient(90deg,#ffb340,#e08600)' : undefined }} /></div>
-                    <b>{comp.mark}/{comp.max}</b>
+                    <b>{comp.mark ?? '—'}/{comp.max}</b>
                   </div>
                 ))}
               </div>
             )}
-            {u.id === 'unit3' && (
+            {u.id === 'unit3' && u.total_override == null && (
               <div className="unit3-parts-mini">
-                <div><span>Part A · PID + plans</span><b>— / 36</b></div>
-                <div><span>Part B · Checkpoint + email</span><b>— / 30</b></div>
+                <div><span>Part A · PID + plans</span><b>{u.parts[0].mark ?? '—'} / 36</b></div>
+                <div><span>Part B · Checkpoint + email</span><b>{u.parts[1].mark ?? '—'} / 30</b></div>
                 <p>Two supervised sessions: 3 hrs for Part A, 2 hrs for Part B. Your target is 46/66 for a safe Distinction.</p>
               </div>
             )}

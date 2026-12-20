@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
 import {
@@ -6,6 +6,7 @@ import {
   SlidersHorizontal, Sparkles, Target, TrendingUp,
 } from 'lucide-react'
 import { get, put } from '../api'
+import type { Grade } from '../setup/types'
 import { useToast } from '../components/toast'
 import { ErrorState, Progress, Spinner } from '../components/ui'
 import { cls, formatDateWithDay, formatTime, unitLabel } from '../utils'
@@ -14,7 +15,6 @@ const BOUNDARIES: Record<string, { D: number; M: number; P: number; N: number }>
   unit4: { D: 55, M: 41, P: 27, N: 13 },
   unit3: { D: 41, M: 30, P: 20, N: 10 },
 }
-const U4_BASELINE: Record<string, number> = { flowchart: 7, pseudocode: 3, test_plan: 0, program: 8, testing: 2, evaluation: 4 }
 const U3_COMPONENTS: Record<string, { name: string; max: number }[]> = {
   part_a: [
     { name: 'Activity 1 · Project Initiation Document', max: 22 },
@@ -54,29 +54,72 @@ const RECOMMENDATIONS: Record<string, { action: string; to: string; note: string
   flowchart: { action: 'Flowchart builder', to: '/practice?tab=flowchart&scenario=solar-quote', note: 'Retry loops, labelled exits and all four bands.' },
 }
 
+type Scores = Record<string, number | null>
+
+function project(fields: { key: string; mark: number | null }[], draft: Scores, override: number | null) {
+  const changed = fields.some(f => draft[f.key] !== f.mark)
+  const values = fields.flatMap(f => draft[f.key] == null ? [] : [draft[f.key] as number])
+  const sum = values.length ? Number(values.reduce((n, x) => n + x, 0).toFixed(1)) : null
+  const useTotal = override != null && !changed
+  return { changed, total: useTotal ? override : sum, complete: useTotal || values.length === fields.length }
+}
+
+function TotalEntry({ unit, disabled, onSaved }: { unit: Grade; disabled: boolean; onSaved: (grades: any) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [score, setScore] = useState('')
+  const [saving, setSaving] = useState(false)
+  const { toast } = useToast()
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setSaving(true)
+    try {
+      onSaved(await put('/grades/' + unit.id, { total: score === '' ? null : Number(score) }))
+      setEditing(false)
+      toast(unit.short + ' marks updated')
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not save', 'error') }
+    finally { setSaving(false) }
+  }
+  if (!editing) return (
+    <div className="grade-hero-foot">
+      <span>{unit.total_override == null ? 'Know only your total?' : 'Your reported total takes priority over the breakdown.'}</span>
+      <button type="button" disabled={disabled} className="btn btn-secondary btn-sm"
+        title={disabled ? 'Save or reset your breakdown preview before changing the total.' : undefined}
+        onClick={() => { setScore(String(unit.total_override ?? '')); setEditing(true) }}>
+        {unit.total_override == null ? 'Enter' : 'Edit'} {unit.short} total
+      </button>
+    </div>
+  )
+  return <form className="grade-hero-foot" onSubmit={save}>
+    <input className="input u3-num" type="number" aria-label={unit.short + ' reported total'} autoFocus
+      min={0} max={unit.max_marks} step={.1} value={score} onChange={e => setScore(e.target.value)} />
+    <span>/ {unit.max_marks}</span>
+    <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing(false)}>Cancel</button>
+    <button className="btn btn-primary btn-sm" disabled={saving || disabled || (!score && unit.total_override == null)}>
+      {score ? 'Save total' : 'Use breakdown'}
+    </button>
+  </form>
+}
+
 export default function Grades() {
   const navigate = useNavigate()
   const { toast } = useToast()
   const [data, setData] = useState<any | null>(null)
   const [error, setError] = useState('')
-  const [u4Marks, setU4Marks] = useState<Record<string, number>>({})
-  const [u3Draft, setU3Draft] = useState<{ part_a: number; part_b: number; touched: boolean }>({ part_a: 0, part_b: 0, touched: false })
+  const [u4Marks, setU4Marks] = useState<Scores>({})
+  const [u3Draft, setU3Draft] = useState<Scores>({})
   const [savingU4, setSavingU4] = useState(false)
   const [savingU3, setSavingU3] = useState(false)
 
   const load = useCallback(() => {
     setError('')
-    get('/grades').then((d) => {
+    get('/grades').then(d => {
       setData(d)
-      const u4 = d.units.find((u: any) => u.id === 'unit4')
-      const marks: Record<string, number> = {}
-      u4.components.forEach((c: any) => { marks[c.key] = c.mark })
-      setU4Marks(marks)
-      const u3 = d.units.find((u: any) => u.id === 'unit3')
-      const pa = u3.parts.find((p: any) => p.key === 'part_a')?.mark
-      const pb = u3.parts.find((p: any) => p.key === 'part_b')?.mark
-      setU3Draft({ part_a: pa ?? 0, part_b: pb ?? 0, touched: pa !== null || pb !== null })
-    }).catch((e) => setError(e.message))
+      for (const unit of d.units as Grade[]) {
+        const scores = Object.fromEntries((unit.components || unit.parts || []).map(f => [f.key, f.mark]))
+        if (unit.id === 'unit4') setU4Marks(scores)
+        else setU3Draft(scores)
+      }
+    }).catch(e => setError(e.message))
   }, [])
 
   useEffect(() => { load() }, [load])
@@ -87,75 +130,34 @@ export default function Grades() {
   const [nowMs, setNowMs] = useState(Date.now())
   useEffect(() => { const t = window.setInterval(() => setNowMs(Date.now()), 60000); return () => window.clearInterval(t) }, [])
 
-  const savedU4: Record<string, number> = useMemo(() => {
-    const m: Record<string, number> = {}
-    unit4?.components.forEach((c: any) => { m[c.key] = c.mark })
-    return m
-  }, [unit4])
+  const { changed: u4Dirty, total: u4Projected, complete: u4Complete } = project(unit4?.components || [], u4Marks, unit4?.total_override)
+  const { changed: u3Dirty, total: u3Total, complete: u3Complete } = project(unit3?.parts || [], u3Draft, unit3?.total_override)
+  const u4Grade = gradeFor('unit4', u4Complete ? u4Projected : null)
+  const u3Grade = gradeFor('unit3', u3Complete ? u3Total : null)
 
-  const u4Projected = useMemo(() => unit4 ? unit4.components.reduce((sum: number, c: any) => sum + (u4Marks[c.key] ?? 0), 0) : 0, [unit4, u4Marks])
-  const u4Dirty = useMemo(() => unit4 ? unit4.components.some((c: any) => (u4Marks[c.key] ?? 0) !== savedU4[c.key]) : false, [unit4, u4Marks, savedU4])
-  const u4Grade = gradeFor('unit4', u4Projected)
-
-  const savedU3 = useMemo(() => {
-    const pa = unit3?.parts.find((p: any) => p.key === 'part_a')?.mark
-    const pb = unit3?.parts.find((p: any) => p.key === 'part_b')?.mark
-    return { part_a: pa ?? null, part_b: pb ?? null }
-  }, [unit3])
-  const u3IsSet = u3Draft.touched || savedU3.part_a !== null || savedU3.part_b !== null
-  const u3Total = u3IsSet ? u3Draft.part_a + u3Draft.part_b : null
-  const u3Grade = gradeFor('unit3', u3Total)
-  const u3Dirty = (u3IsSet || savedU3.part_a !== null || savedU3.part_b !== null) && (u3Draft.part_a !== (savedU3.part_a ?? 0) || u3Draft.part_b !== (savedU3.part_b ?? 0))
-
-  const setU4Component = (key: string, val: number) => {
-    const comp = unit4?.components.find((c: any) => c.key === key)
-    const max = comp?.max ?? 10
-    const clamped = Math.max(0, Math.min(max, Number.isFinite(val) ? val : 0))
-    setU4Marks((prev) => ({ ...prev, [key]: clamped }))
+  const setMark = (unit: Grade, key: string, raw: string) => {
+    const field = (unit.components || unit.parts || []).find(c => c.key === key)
+    if (!field) return
+    const value = raw === '' ? null : Math.max(0, Math.min(field.max, Number(raw)))
+    const update = unit.id === 'unit4' ? setU4Marks : setU3Draft
+    update(prev => ({ ...prev, [key]: value }))
   }
 
-  const saveU4 = async () => {
-    setSavingU4(true)
+  const saveBreakdown = async (unit: Grade) => {
+    const isU4 = unit.id === 'unit4'
+    const setSaving = isU4 ? setSavingU4 : setSavingU3
+    setSaving(true)
     try {
-      const res = await put('/grades/unit4', { components: u4Marks })
-      setData((prev: any) => ({ ...prev, units: res.units }))
-      toast('Unit 4 marks saved and projected grade updated')
-    } catch (e: any) {
-      toast(e.message || 'Could not save marks', 'error')
-    } finally {
-      setSavingU4(false)
-    }
-  }
-
-  const saveU3 = async () => {
-    setSavingU3(true)
-    try {
-      const res = await put('/grades/unit3', { part_a: u3Draft.part_a, part_b: u3Draft.part_b })
-      setData((prev: any) => ({ ...prev, units: res.units }))
-      setU3Draft((prev) => ({ ...prev, touched: true }))
-      toast('Unit 3 marks saved')
-    } catch (e: any) {
-      toast(e.message || 'Could not save marks', 'error')
-    } finally {
-      setSavingU3(false)
-    }
-  }
-
-  const setU3Part = (key: 'part_a' | 'part_b', val: number) => {
-    const max = key === 'part_a' ? 36 : 30
-    const clamped = Math.max(0, Math.min(max, Number.isFinite(val) ? val : 0))
-    setU3Draft((prev) => ({ ...prev, [key]: clamped, touched: true }))
-  }
-
-  const resetU4Baseline = () => {
-    setU4Marks({ ...U4_BASELINE })
-    toast('Baseline 24/68 loaded — press Save marks to keep it')
+      setData(await put('/grades/' + unit.id, isU4 ? { components: u4Marks } : u3Draft))
+      toast(unit.short + ' breakdown saved')
+    } catch (e) { toast(e instanceof Error ? e.message : 'Could not save marks', 'error') }
+    finally { setSaving(false) }
   }
 
   if (error) return <div className="page"><div className="card"><ErrorState message={error} onRetry={load} /></div></div>
   if (!data || !unit4 || !unit3) return <div className="page"><div className="card card-pad"><div className="empty-state"><Spinner size={22} /><p>Loading grades…</p></div></div></div>
 
-  const lostSorted = [...unit4.components].sort((a: any, b: any) => b.lost - a.lost)
+  const lostSorted = unit4.total_override != null ? [] : unit4.components.filter((c: any) => c.mark != null).sort((a: any, b: any) => b.lost - a.lost)
 
   return (
     <div className="page">
@@ -169,7 +171,7 @@ export default function Grades() {
         </div>
       </div>
 
-      <div className="exam-strip card">
+      {sessions.length > 0 && <div className="exam-strip card">
         {sessions.map((s: any) => {
           const past = new Date(s.end_iso).getTime() < nowMs
           const next = new Date(s.start_iso).getTime() > nowMs
@@ -180,12 +182,12 @@ export default function Grades() {
                 <strong>{s.label}</strong>
                 <span className="badge outline">{s.code}</span>
               </div>
-              <div className="exam-strip-meta"><Calendar size={13} /> {formatDateWithDay(s.date)} 2027</div>
-              <div className="exam-strip-meta"><Clock size={13} /> {formatTime(s.start_time)} – {formatTime(s.end_time)} · Room {s.room}</div>
+              <div className="exam-strip-meta"><Calendar size={13} /> {formatDateWithDay(s.date)} {s.date.slice(0, 4)}</div>
+              <div className="exam-strip-meta"><Clock size={13} /> {formatTime(s.start_time)} – {formatTime(s.end_time)}{s.room && ' · Room ' + s.room}</div>
             </div>
           )
         })}
-      </div>
+      </div>}
 
       <div className="grade-hero-grid">
         <motion.section className="card grade-hero unit4" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
@@ -197,19 +199,16 @@ export default function Grades() {
             <span className={cls('badge', gradeBadge(u4Grade))}>{u4Grade || 'Not set'}</span>
           </div>
           <div className="grade-hero-score-row">
-            <div className="grade-big">{u4Projected} <small>/ 68</small></div>
+            <div className="grade-big">{u4Projected ?? '—'} <small>/ 68</small></div>
             <div className="grade-hero-side">
               {u4Dirty && <span className="badge orange"><SlidersHorizontal size={12} /> What-if preview — not saved</span>}
               <span className="badge green"><Target size={12} /> Distinction target 55</span>
-              <div className="grade-gap">{u4Projected >= 55 ? `${u4Projected - 55} mark${u4Projected - 55 === 1 ? '' : 's'} above the Distinction boundary` : `${55 - u4Projected} marks to the Distinction boundary (Jun 2026: 55)`}</div>
+              <div className="grade-gap">{u4Projected === null ? 'Add a total or individual marks to see your grade.' : !u4Complete ? 'Partial score. Add the remaining marks to see your grade.' : u4Projected >= 55 ? `${u4Projected - 55} mark${u4Projected - 55 === 1 ? '' : 's'} above the Distinction boundary` : `${55 - u4Projected} marks to the Distinction boundary (Jun 2026: 55)`}</div>
             </div>
           </div>
-          <Progress value={u4Projected} max={68} marker={55} height={9} />
+          <Progress value={u4Projected ?? 0} max={68} marker={55} height={9} />
           <div className="grade-scale-labels"><span>0</span><span>Pass 27</span><span>Merit 41</span><span>D 55</span><span>68</span></div>
-          <div className="grade-hero-foot">
-            <span><TrendingUp size={14} /> Baseline from your marks breakdown: <strong>24/68</strong> (Near Pass)</span>
-            <span>Three 2-hour sessions · {unit4.exam_window}</span>
-          </div>
+          <TotalEntry unit={unit4} disabled={u4Dirty || savingU4} onSaved={setData} />
         </motion.section>
 
         <motion.section className="card grade-hero unit3" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.05 }}>
@@ -230,23 +229,24 @@ export default function Grades() {
           </div>
           <Progress value={u3Total ?? 0} max={66} variant="purple" marker={46} height={9} />
           <div className="grade-scale-labels"><span>0</span><span>Pass 20</span><span>Merit 30</span><span>D 41</span><span>Target 46</span><span>66</span></div>
+          <TotalEntry unit={unit3} disabled={u3Dirty || savingU3} onSaved={setData} />
           <div className="u3-inputs">
             <div className="u3-input-row">
               <div className="u3-input-label"><strong>Part A</strong><span>PID + Gantt / resources / cost · 36 marks</span></div>
-              <input type="range" min={0} max={36} step={1} value={u3Draft.part_a} onChange={(e) => setU3Part('part_a', Number(e.target.value))} aria-label="Unit 3 Part A mark" />
-              <input className="input u3-num" type="number" min={0} max={36} value={u3Draft.part_a} onChange={(e) => setU3Part('part_a', Number(e.target.value))} aria-label="Unit 3 Part A number" />
+              <input type="range" min={0} max={36} step={1} value={u3Draft.part_a ?? 0} onChange={(e) => setMark(unit3, 'part_a', e.target.value)} aria-label="Unit 3 Part A mark" />
+              <input className="input u3-num" type="number" min={0} max={36} value={u3Draft.part_a ?? ''} onChange={(e) => setMark(unit3, 'part_a', e.target.value)} aria-label="Unit 3 Part A number" />
               <span className="u3-max">/ 36</span>
             </div>
             <div className="u3-input-row">
               <div className="u3-input-label"><strong>Part B</strong><span>Checkpoint report + sponsor email · 30 marks</span></div>
-              <input type="range" min={0} max={30} step={1} value={u3Draft.part_b} onChange={(e) => setU3Part('part_b', Number(e.target.value))} aria-label="Unit 3 Part B mark" />
-              <input className="input u3-num" type="number" min={0} max={30} value={u3Draft.part_b} onChange={(e) => setU3Part('part_b', Number(e.target.value))} aria-label="Unit 3 Part B number" />
+              <input type="range" min={0} max={30} step={1} value={u3Draft.part_b ?? 0} onChange={(e) => setMark(unit3, 'part_b', e.target.value)} aria-label="Unit 3 Part B mark" />
+              <input className="input u3-num" type="number" min={0} max={30} value={u3Draft.part_b ?? ''} onChange={(e) => setMark(unit3, 'part_b', e.target.value)} aria-label="Unit 3 Part B number" />
               <span className="u3-max">/ 30</span>
             </div>
           </div>
           <div className="grade-hero-foot">
-            <span>{u3IsSet ? `Projected grade: ${u3Grade || 'U'} (Jun 2026 D boundary: 41)` : 'Not set — add mock marks when you have them'}</span>
-            <button className="btn btn-primary btn-sm" onClick={saveU3} disabled={!u3Dirty || savingU3}>{savingU3 ? <Loader2 className="spin" /> : <Save />} Save Unit 3 marks</button>
+            <span>{u3Grade ? `Projected grade ${u3Grade}` : 'Add both parts or a total to see your grade.'}</span>
+            <button className="btn btn-primary btn-sm" onClick={() => saveBreakdown(unit3)} disabled={!u3Dirty || savingU3}>{savingU3 ? <Loader2 className="spin" /> : <Save />} Save Unit 3 marks</button>
           </div>
         </motion.section>
       </div>
@@ -257,18 +257,18 @@ export default function Grades() {
             <div className="card-header">
               <div>
                 <h2 className="card-title"><SlidersHorizontal /> Unit 4 breakdown &amp; what-if</h2>
-                <div className="card-sub">Drag a component to see your projected total. This is a what-if until you press Save marks.</div>
+                <div className="card-sub">Try a score before saving. A saved breakdown replaces the reported total.</div>
               </div>
               <div className="grade-actions">
-                <button className="btn btn-ghost btn-sm" onClick={resetU4Baseline}><RotateCcw /> Load baseline 24</button>
-                <button className="btn btn-primary btn-sm" onClick={saveU4} disabled={!u4Dirty || savingU4}>{savingU4 ? <Loader2 className="spin" /> : <Save />} Save marks</button>
+                <button className="btn btn-ghost btn-sm" disabled={!u4Dirty} onClick={() => setU4Marks(Object.fromEntries(unit4.components.map((c: any) => [c.key, c.mark])))}><RotateCcw /> Reset preview</button>
+                <button className="btn btn-primary btn-sm" onClick={() => saveBreakdown(unit4)} disabled={!u4Dirty || savingU4}>{savingU4 ? <Loader2 className="spin" /> : <Save />} Save marks</button>
               </div>
             </div>
             <div className="u4-compare">
-              <div><span className="eyebrow">Teacher baseline</span><strong>24 / 68</strong><small>Near Pass</small></div>
+              <div><span className="eyebrow">Saved score</span><strong>{unit4.total ?? '—'} / 68</strong><small>{unit4.grade || 'Not set'}</small></div>
               <ChevronRight size={18} />
-              <div><span className="eyebrow">Your projection</span><strong style={{ color: u4Projected >= 55 ? 'var(--green)' : 'var(--text)' }}>{u4Projected} / 68</strong><small>{u4Grade} · target 55</small></div>
-              <div className="u4-compare-bar"><Progress value={u4Projected} max={68} marker={55} height={8} /></div>
+              <div><span className="eyebrow">Your projection</span><strong style={{ color: (u4Projected ?? 0) >= 55 ? 'var(--green)' : 'var(--text)' }}>{u4Projected ?? '—'} / 68</strong><small>{u4Grade || 'Incomplete'} · target 55</small></div>
+              <div className="u4-compare-bar"><Progress value={u4Projected ?? 0} max={68} marker={55} height={8} /></div>
             </div>
             <div className="component-list">
               {unit4.components.map((comp: any) => {
@@ -279,13 +279,13 @@ export default function Grades() {
                   <div className="component-row" key={comp.key}>
                     <div className="component-info">
                       <div className="component-name">{comp.name}</div>
-                      <div className="component-sub">Baseline {comp.mark}/{comp.max} · {lost > 0 ? `${lost} mark${lost === 1 ? '' : 's'} still on the table` : 'full marks'}</div>
+                      <div className="component-sub">Saved {comp.mark ?? '—'}/{comp.max} · {u4Marks[comp.key] == null ? 'No mark entered' : lost > 0 ? `${lost} mark${lost === 1 ? '' : 's'} still on the table` : 'full marks'}</div>
                     </div>
                     <div className="component-bar">
                       <div className="progress"><span style={{ width: `${pct}%`, background: pct < 40 ? 'linear-gradient(90deg,#ffb340,#e08600)' : undefined }} /></div>
                     </div>
-                    <input className="component-range" type="range" min={0} max={comp.max} step={1} value={val} onChange={(e) => setU4Component(comp.key, Number(e.target.value))} aria-label={`${comp.name} mark`} />
-                    <div className="component-number"><input className="input input-sm" type="number" min={0} max={comp.max} step={1} value={val} onChange={(e) => setU4Component(comp.key, Number(e.target.value))} aria-label={`${comp.name} numeric mark`} /><span>/ {comp.max}</span></div>
+                    <input className="component-range" type="range" min={0} max={comp.max} step={1} value={val} onChange={(e) => setMark(unit4, comp.key, e.target.value)} aria-label={`${comp.name} mark`} />
+                    <div className="component-number"><input className="input input-sm" type="number" min={0} max={comp.max} step={1} value={u4Marks[comp.key] ?? ''} onChange={(e) => setMark(unit4, comp.key, e.target.value)} aria-label={`${comp.name} numeric mark`} /><span>/ {comp.max}</span></div>
                   </div>
                 )
               })}
@@ -301,6 +301,7 @@ export default function Grades() {
               </div>
             </div>
             <div className="recommend-list">
+              {!lostSorted.length && <p className="card-sub">Save marks for individual activities to get practice suggestions.</p>}
               {lostSorted.map((c: any) => {
                 const rec = RECOMMENDATIONS[c.key]
                 return (
@@ -361,13 +362,13 @@ export default function Grades() {
             <div className="card-header"><h2 className="card-title"><Clock /> Next exam session</h2></div>
             {(() => {
               const next = sessions.find((s: any) => new Date(s.end_iso).getTime() >= nowMs)
-              if (!next) return <p className="card-sub">All five sessions are complete.</p>
+              if (!next) return <button className="btn btn-secondary btn-sm" onClick={() => navigate('/settings#sessions')}>{sessions.length ? 'Update schedule' : 'Add exam dates'}</button>
               const days = Math.max(0, Math.ceil((new Date(next.start_iso).getTime() - nowMs) / 86400000))
               return (
                 <>
                   <div className="next-exam-title">{next.label}</div>
-                  <div className="next-exam-meta"><Calendar size={14} /> {formatDateWithDay(next.date)} 2027 · {formatTime(next.start_time)}–{formatTime(next.end_time)}</div>
-                  <div className="next-exam-meta"><MapPin size={14} /> Room {next.room} · {next.part}</div>
+                  <div className="next-exam-meta"><Calendar size={14} /> {formatDateWithDay(next.date)} {next.date.slice(0, 4)} · {formatTime(next.start_time)}–{formatTime(next.end_time)}</div>
+                  <div className="next-exam-meta"><MapPin size={14} /> {next.room && 'Room ' + next.room + ' · '}{next.part}</div>
                   <div className="next-exam-days">{days} <small>day{days === 1 ? '' : 's'} to go</small></div>
                   <button className="btn btn-secondary btn-sm btn-block" onClick={() => navigate('/')}>Open today’s plan <ArrowRight /></button>
                 </>

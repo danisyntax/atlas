@@ -14,3 +14,8 @@ frontend/dist/
 *.db
 *.db-wal
 *.db-shm
+
+.atlas-preview/
+frontend/dist-test/
+frontend/test-results/
+frontend/playwright-report/

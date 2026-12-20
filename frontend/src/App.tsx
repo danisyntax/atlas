@@ -1,6 +1,6 @@
-import React from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { ThemeProvider } from './theme'
+import { useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
+import { ThemeProvider, useTheme } from './theme'
 import { ToastProvider } from './components/toast'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
@@ -14,13 +14,47 @@ import Tutor from './pages/Tutor'
 import Grades from './pages/Grades'
 import Settings from './pages/Settings'
 
+import { get } from './api'
+import { ErrorState, Spinner } from './components/ui'
+import Setup from './setup/Setup'
+import type { SettingsData } from './setup/types'
+
+function Startup({ reopen = false }: { reopen?: boolean }) {
+  const [settings, setSettings] = useState<SettingsData | null>(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const { setPref } = useTheme()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const controller = new AbortController()
+    setError('')
+    get<SettingsData>('/settings', controller.signal).then(data => {
+      if (controller.signal.aborted) return
+      // A device's own preference takes priority. On a new browser use the saved default.
+      try {
+        if (!localStorage.getItem('atlas-theme')) setPref(data.theme, false)
+      } catch { setPref(data.theme, false) }
+      setSettings(data)
+    }).catch(e => { if (!controller.signal.aborted) setError(e.message) })
+    return () => controller.abort()
+  }, [attempt])
+  if (error) return <div className="setup-stage"><ErrorState message={error} onRetry={() => setAttempt(n => n + 1)} /></div>
+  if (!settings) return <div className="setup-stage"><Spinner size={28} /></div>
+  if (!settings.setup_complete || reopen) return <Setup settings={settings} onFinish={() => {
+    setSettings({ ...settings, setup_complete: true })
+    navigate('/', { replace: true })
+  }} />
+  return <Layout />
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
         <BrowserRouter>
           <Routes>
-            <Route element={<Layout />}>
+            <Route path="/setup" element={<Startup key="reopen" reopen />} />
+            <Route element={<Startup key="default" />}>
               <Route path="/" element={<Dashboard />} />
               <Route path="/library" element={<Library />} />
               <Route path="/learn" element={<Learn />} />

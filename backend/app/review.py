@@ -90,7 +90,7 @@ def list_papers(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     queries = [
         ("Past exam & mock papers", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE assignment='Mock exam / past paper' ORDER BY CASE WHEN doc_type='Past paper' THEN 0 WHEN doc_type='Archive' THEN 1 ELSE 2 END, name"),
         ("Post-exam review uploads", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE assignment='Post-exam review' ORDER BY created_at DESC"),
-        ("Your scripts & marks", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE source_kind='seed' AND (name LIKE 'activity%' OR name='Marks.pdf') ORDER BY CASE WHEN name='Marks.pdf' THEN 0 ELSE 1 END, name"),
+        ("Your scripts & marks", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE (source_kind='seed' AND name LIKE 'activity%') OR doc_type='Marks report' ORDER BY CASE WHEN name='Marks.pdf' THEN 0 ELSE 1 END, name"),
         ("Examiner reports", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE assignment='Examiner report' ORDER BY unit_id, name"),
     ]
     for group, sql in queries:
@@ -158,7 +158,7 @@ def analyse_with_ai(conn: sqlite3.Connection, review_id: str, notes: str = "") -
     if not ai.ai_configured():
         return {
             "analysed": 0, "ai_required": True,
-            "message": "Add your OpenCode API key in Settings → AI and Atlas can analyse this exam for you. You can still add mistakes manually below.",
+            "message": "Add your provider’s API key in Settings → AI and Atlas can analyse this exam for you. You can still add mistakes manually below.",
         }
     unit = review["unit_id"]
     prompt = (

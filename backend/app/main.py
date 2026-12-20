@@ -60,6 +60,7 @@ from .ingestion import (
 )
 from .planner import (
     build_plan,
+    MARK_FIELDS,
     continue_learning,
     exam_sessions,
     grades_payload,
@@ -71,13 +72,14 @@ from .planner import (
 )
 from .python_runner import grade_python, run_code
 from .seed import init_db
+from .setup_imports import setup_files, sort_starters
 
 APP_VERSION = "1.0.0"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db(run_library_seed=True)
+    init_db()
     with get_db() as conn:
         ai.reload_runtime(conn)
     yield
@@ -154,11 +156,12 @@ def health() -> dict[str, Any]:
 def get_settings() -> dict[str, Any]:
     with get_db() as conn:
         return {
-            "user_name": get_setting(conn, "user_name", "danisyntax"),
+            "setup_complete": get_setting(conn, "setup_complete", True),
+            "user_name": get_setting(conn, "user_name", ""),
             "daily_minutes": int(get_setting(conn, "daily_minutes", 60) or 60),
             "theme": get_setting(conn, "theme", "system"),
             "paused_dates": get_setting(conn, "paused_dates", []) or [],
-            "sessions": exam_sessions(conn),
+            "sessions": exam_sessions(conn, include_empty=True),
             "ai": ai.ai_info(),
             "storage": _storage_info(conn),
             "paths": {"data": str(DATA_DIR), "inbox": str(MATERIALS_DIR)},
@@ -170,7 +173,7 @@ def get_settings() -> dict[str, Any]:
 def patch_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     with get_db() as conn:
         if "user_name" in body:
-            name = str(body["user_name"]).strip()[:40] or "danisyntax"
+            name = str(body["user_name"]).strip()[:40]
             set_setting(conn, "user_name", name)
         if "daily_minutes" in body:
             try:
@@ -204,8 +207,11 @@ def patch_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
                 end_v = str(s.get("end_time", existing["end_time"]))
                 room_v = str(s.get("room", existing["room"]))[:30]
                 try:
-                    datetime.fromisoformat(f"{date_v}T{start_v}:00")
-                    datetime.fromisoformat(f"{date_v}T{end_v}:00")
+                    # A blank date leaves this slot unscheduled.
+                    start = datetime.fromisoformat(f"{date_v or '2000-01-01'}T{start_v}:00")
+                    end = datetime.fromisoformat(f"{date_v or '2000-01-01'}T{end_v}:00")
+                    if end <= start:
+                        raise ValueError("End must follow start")
                 except Exception:
                     raise HTTPException(400, f"Invalid date/time for session {s['id']}")
                 conn.execute("UPDATE exam_sessions SET date=?, start_time=?, end_time=?, room=? WHERE id=?", (date_v, start_v, end_v, room_v, s["id"]))
@@ -214,35 +220,12 @@ def patch_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @app.put("/api/settings/ai")
 def put_ai_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    """Save AI mode, model, effort and API key from the Settings page. The key is never returned."""
     with get_db() as conn:
-        if "mode" in body:
-            if body["mode"] not in ("online", "offline"):
-                raise HTTPException(400, "mode must be online or offline")
-            set_setting(conn, "ai_mode", body["mode"])
-        if "effort" in body:
-            if body["effort"] not in ai.EFFORT_OPTIONS:
-                raise HTTPException(400, "effort must be default, low, high or max")
-            set_setting(conn, "ai_effort", body["effort"])
-        if "model" in body:
-            model = str(body["model"] or "").strip()[:80]
-            if not model or any(ch.isspace() for ch in model):
-                raise HTTPException(400, "Model ID must be a non-empty value without spaces")
-            set_setting(conn, "ai_model", model)
-        if "base_url" in body:
-            base = str(body["base_url"] or "").strip().rstrip("/")[:300]
-            if base and not (base.startswith("http://") or base.startswith("https://")):
-                raise HTTPException(400, "Base URL must start with http:// or https://")
-            set_setting(conn, "ai_base_url", base)
-        if body.get("clear_key"):
-            set_setting(conn, "ai_api_key", "")
-        elif "api_key" in body:
-            key = str(body["api_key"] or "").strip()
-            # Empty or masked placeholder keeps the stored key; typing a new key replaces it.
-            if key and "•" not in key:
-                if len(key) > 300 or any(ch.isspace() for ch in key):
-                    raise HTTPException(400, "API key looks invalid")
-                set_setting(conn, "ai_api_key", key)
+        try:
+            ai.save_config(conn, body)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        conn.commit()
         ai.reload_runtime(conn)
         return {"saved": True, "ai": ai.ai_info()}
 
@@ -254,7 +237,7 @@ def test_ai_settings() -> dict[str, Any]:
     except ai.AIError as exc:
         return {"ok": False, "error": str(exc)}
     except Exception as exc:
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"ok": False, "error": f"Could not reach the provider ({type(exc).__name__})."}
     # If the key belongs to the other OpenCode billing channel (Go ↔ API balance), persist the
     # endpoint that actually worked so Tutor, sorting and review analysis use it immediately.
     if res.get("switched_base_url"):
@@ -292,7 +275,7 @@ def dashboard() -> dict[str, Any]:
         last_activity = conn.execute("SELECT kind, detail, unit_id, created_at FROM activity_log ORDER BY id DESC LIMIT 1").fetchone()
         ps = progress_summary(conn)
         return {
-            "user_name": get_setting(conn, "user_name", "danisyntax"),
+            "user_name": get_setting(conn, "user_name", ""),
             "now": now.isoformat(timespec="seconds"),
             "today": now.strftime("%Y-%m-%d"),
             "next_session": next_session(conn, now),
@@ -368,50 +351,74 @@ def get_grades() -> dict[str, Any]:
         return grades_payload(conn)
 
 
-@app.put("/api/grades/unit4")
-def update_unit4(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    comps = body.get("components")
-    if not isinstance(comps, dict):
-        raise HTTPException(400, "components object required")
-    with get_db() as conn:
-        valid = {"flowchart": 10, "pseudocode": 10, "test_plan": 6, "program": 24, "testing": 6, "evaluation": 12}
-        for key, val in comps.items():
-            if key not in valid:
-                continue
-            if val is None or val == "":
-                continue
+def save_marks(conn: sqlite3.Connection, unit: str, values: dict[str, Any], *, strict: bool = False) -> None:
+    """Save a reported total or update individual scores. Blank and zero are different."""
+    import math
+
+    if unit not in MARK_FIELDS or not isinstance(values, dict):
+        raise HTTPException(400, "Invalid unit or marks")
+    limits = {field["key"]: field["max"] for field in MARK_FIELDS[unit]}
+    limits["total"] = sum(limits.values())
+    if not values or not values.keys() <= limits.keys():
+        raise HTTPException(400, "Unknown mark field")
+    if "total" in values and len(values) != 1:
+        raise HTTPException(400, "Choose a total or a breakdown")
+    if "total" not in values:
+        values = {**values, "total": None}
+    for key, val in values.items():
+        num = None
+        if val is not None and val != "":
             try:
                 num = float(val)
-            except Exception:
+            except (ValueError, TypeError, OverflowError):
                 raise HTTPException(400, f"Invalid mark for {key}")
-            num = max(0.0, min(float(valid[key]), num))
-            conn.execute(
-                "INSERT INTO unit_marks(unit_id, key, value, updated_at) VALUES('unit4',?,?,?) ON CONFLICT(unit_id,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-                (key, num, now_iso()),
-            )
+            if isinstance(val, bool) or not math.isfinite(num) or (strict and not 0 <= num <= limits[key]):
+                raise HTTPException(400, f"Enter a mark between 0 and {limits[key]} for {key}")
+            num = max(0.0, min(float(limits[key]), num))
+        conn.execute(
+            "INSERT INTO unit_marks(unit_id,key,value,updated_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(unit_id,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (unit, key, num, now_iso()),
+        )
+
+
+@app.get("/api/setup/imports")
+def get_setup_imports() -> dict[str, Any]:
+    with get_db() as conn:
+        return setup_files(conn)
+
+
+@app.post("/api/setup/finish")
+def finish_setup(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Only finish after every ambiguous file has an explicit destination."""
+    with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute(
+            """SELECT 1 FROM files f JOIN source_packs p ON p.id=f.pack_id
+               WHERE p.kind='setup' AND f.sort_status='pending' LIMIT 1"""
+        ).fetchone():
+            raise HTTPException(409, "Confirm the remaining files before finishing setup.")
+        marks = body.get("marks", {})
+        if not isinstance(marks, dict):
+            raise HTTPException(400, "Invalid marks")
+        for unit, values in marks.items():
+            save_marks(conn, unit, values, strict=True)
+        conn.execute("UPDATE source_packs SET kind='upload', status='ready' WHERE kind='setup'")
+        set_setting(conn, "setup_complete", True)
+    return {"setup_complete": True}
+
+
+@app.put("/api/grades/unit4")
+def update_unit4(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    with get_db() as conn:
+        save_marks(conn, "unit4", body if "total" in body else body.get("components"))
         return grades_payload(conn)
 
 
 @app.put("/api/grades/unit3")
 def update_unit3(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    limits = {"part_a": 36, "part_b": 30}
     with get_db() as conn:
-        for key, maxv in limits.items():
-            if key not in body:
-                continue
-            val = body[key]
-            if val is None or val == "":
-                num = None
-            else:
-                try:
-                    num = float(val)
-                except Exception:
-                    raise HTTPException(400, f"Invalid mark for {key}")
-                num = max(0.0, min(float(maxv), num))
-            conn.execute(
-                "INSERT INTO unit_marks(unit_id, key, value, updated_at) VALUES('unit3',?,?,?) ON CONFLICT(unit_id,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-                (key, num, now_iso()),
-            )
+        save_marks(conn, "unit3", body)
         return grades_payload(conn)
 
 
@@ -778,7 +785,7 @@ def list_packs() -> dict[str, Any]:
 def new_pack(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     name = str(body.get("name") or "Upload").strip()[:180] or "Upload"
     kind = str(body.get("kind") or "upload")
-    if kind not in ("upload", "folder", "zip", "seed"):
+    if kind not in ("upload", "folder", "zip", "seed", "setup"):
         kind = "upload"
     with get_db() as conn:
         pack_id = create_pack(conn, name, kind=kind, source_kind="upload", original_filename=body.get("original_filename"))
@@ -814,6 +821,8 @@ async def upload_pack_file(pack_id: str, file: UploadFile = File(...), rel_path:
                 outcome = ingest_uploaded_file(conn, pack_id, tmp_path, filename, rel_path=rel_path or filename)
             except StorageLimitError as exc:
                 raise HTTPException(413, str(exc))
+            if pack["kind"] == "setup":
+                conn.execute("UPDATE files SET sort_status='pending' WHERE pack_id=?", (pack_id,))
             files = []
             if outcome.added:
                 placeholders = ",".join("?" for _ in outcome.added)
@@ -824,7 +833,7 @@ async def upload_pack_file(pack_id: str, file: UploadFile = File(...), rel_path:
 
 
 @app.post("/api/library/packs/{pack_id}/finalize")
-def finalize_pack(pack_id: str) -> dict[str, Any]:
+def finalize_pack(pack_id: str, target: str = "auto", use_ai: bool = False) -> dict[str, Any]:
     with get_db() as conn:
         pack = conn.execute("SELECT * FROM source_packs WHERE id=?", (pack_id,)).fetchone()
         if not pack:
@@ -847,7 +856,11 @@ def finalize_pack(pack_id: str) -> dict[str, Any]:
                     conn.execute("UPDATE chunks SET unit_id=? WHERE file_id=?", (dominant, o["id"]))
         pending_ids = [r["id"] for r in conn.execute("SELECT id FROM files WHERE pack_id=? AND sort_status IN ('pending','inbox') ORDER BY created_at ASC, rowid ASC", (pack_id,)).fetchall()]
         ai_updated = 0
-        if pending_ids:
+        if pack["kind"] == "setup":
+            if target not in ("auto", "unit3", "unit4"):
+                raise HTTPException(400, "Choose automatic sorting, Unit 3 or Unit 4.")
+            ai_updated = sort_starters(conn, pack_id, target, use_ai)
+        elif pending_ids:
             ai_updated = ai.classify_files_ai(conn, pending_ids, max_files=40)
         refresh_pack(conn, pack_id, status="ready")
         conn.execute("UPDATE source_packs SET note=? WHERE id=?", (f"Atlas AI refined {ai_updated} suggestion(s)." if ai_updated else ("Sorted with smart rules — confirm or edit each suggestion." if pending_ids else None), pack_id))
@@ -941,8 +954,10 @@ def update_file(file_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any
         unit_id = body.get("unit_id", row["unit_id"])
         if unit_id not in ("unit3", "unit4", "inbox"):
             raise HTTPException(400, "unit_id must be unit3, unit4 or inbox")
-        assignment = str(body.get("assignment", row["assignment"]) or "")[:140]
-        topic = str(body.get("topic", row["topic"]) or "")[:140]
+        changed = unit_id != row["unit_id"]
+        fallback = f"Unit {unit_id[-1]} materials" if unit_id != "inbox" else ""
+        assignment = str(body.get("assignment", fallback if changed else row["assignment"]) or "")[:140]
+        topic = str(body.get("topic", "" if changed else row["topic"]) or "")[:140]
         doc_type = str(body.get("doc_type", row["doc_type"]) or "")[:80]
         sort_status = body.get("sort_status", row["sort_status"])
         if sort_status not in ("pending", "confirmed", "inbox"):
