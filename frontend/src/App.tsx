@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { ThemeProvider, useTheme } from './theme'
+import { UnitProvider } from './unitContext'
 import { ToastProvider } from './components/toast'
 import Layout from './components/Layout'
 import Dashboard from './pages/Dashboard'
@@ -52,22 +53,24 @@ export default function App() {
     <ThemeProvider>
       <ToastProvider>
         <BrowserRouter>
-          <Routes>
-            <Route path="/setup" element={<Startup key="reopen" reopen />} />
-            <Route element={<Startup key="default" />}>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/library" element={<Library />} />
-              <Route path="/learn" element={<Learn />} />
-              <Route path="/learn/:lessonId" element={<Lesson />} />
-              <Route path="/practice" element={<Practice />} />
-              <Route path="/review" element={<ReviewHome />} />
-              <Route path="/review/:reviewId" element={<ReviewDetail />} />
-              <Route path="/tutor" element={<Tutor />} />
-              <Route path="/grades" element={<Grades />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Route>
-          </Routes>
+          <UnitProvider>
+            <Routes>
+              <Route path="/setup" element={<Startup key="reopen" reopen />} />
+              <Route element={<Startup key="default" />}>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/library" element={<Library />} />
+                <Route path="/learn" element={<Learn />} />
+                <Route path="/learn/:lessonId" element={<Lesson />} />
+                <Route path="/practice" element={<Practice />} />
+                <Route path="/review" element={<ReviewHome />} />
+                <Route path="/review/:reviewId" element={<ReviewDetail />} />
+                <Route path="/tutor" element={<Tutor />} />
+                <Route path="/grades" element={<Grades />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </UnitProvider>
         </BrowserRouter>
       </ToastProvider>
     </ThemeProvider>

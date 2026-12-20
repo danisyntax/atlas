@@ -1,0 +1,413 @@
+/* ==========================================================================
+   Unit 3 / Unit 4 sidebar tabs & calm unit-scoped workspace helpers
+   Scoped here so shared styles.css and pages.css stay untouched.
+   ========================================================================== */
+
+/* Two-tab segmented switcher inside sidebar */
+.unit-switcher {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 2px 12px;
+  border-radius: 12px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.unit-switch-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.18s var(--ease);
+}
+
+.unit-switch-tab:hover {
+  color: var(--text);
+}
+
+.unit-switch-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.unit-switch-tab.active {
+  color: var(--text);
+}
+
+.unit-switch-tab.active.unit3 {
+  color: var(--purple-text);
+}
+
+.unit-switch-tab.active.unit4 {
+  color: var(--accent-text);
+}
+
+.unit-switch-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 6px rgba(0, 0, 0, 0.04);
+  border: 1px solid var(--border);
+}
+
+[data-theme="dark"] .unit-switch-pill {
+  background: #272730;
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.unit-switch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.unit-switch-dot.unit3 {
+  background: var(--purple);
+}
+
+.unit-switch-dot.unit4 {
+  background: var(--accent);
+}
+
+/* Collapsed sidebar vertical U3/U4 toggle */
+.unit-switcher-compact {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  width: 46px;
+}
+
+.unit-compact-btn {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.unit-compact-btn:hover {
+  color: var(--text);
+}
+
+.unit-compact-btn.active.unit3 {
+  background: var(--surface);
+  color: var(--purple-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.unit-compact-btn.active.unit4 {
+  background: var(--surface);
+  color: var(--accent-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+[data-theme="dark"] .unit-compact-btn.active {
+  background: #272730;
+}
+
+@media (min-width: 961px) {
+  .app-shell.sidebar-collapsed .unit-switcher {
+    display: none;
+  }
+  .app-shell.sidebar-collapsed .unit-switcher-compact {
+    display: flex;
+  }
+  .app-shell.sidebar-collapsed .sidebar-unit-head {
+    display: none;
+  }
+  .app-shell.sidebar-collapsed .sidebar-divider {
+    width: 28px;
+    margin: 10px auto 6px;
+  }
+}
+
+/* Active unit section label inside sidebar */
+.sidebar-unit-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.sidebar-unit-head.unit3 {
+  color: var(--purple-text);
+}
+
+.sidebar-unit-head.unit4 {
+  color: var(--accent-text);
+}
+
+.sidebar-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 12px 10px 6px;
+  flex-shrink: 0;
+}
+
+/* Subtle dot accent on active unit sidebar nav item */
+.nav-item.unit-accent-3.active .nav-icon {
+  color: var(--purple-text);
+}
+
+.nav-item.unit-accent-4.active .nav-icon {
+  color: var(--accent-text);
+}
+
+/* Topbar unit breadcrumb chip */
+.topbar-unit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+.topbar-unit-pill.unit3 {
+  background: var(--purple-soft);
+  color: var(--purple-text);
+}
+
+.topbar-unit-pill.unit4 {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+/* Mobile topbar quick unit toggle (<= 960px) */
+.topbar-unit-switch {
+  display: none;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.topbar-unit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topbar-unit-btn.active {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.topbar-unit-btn.active.unit3 {
+  color: var(--purple-text);
+}
+
+.topbar-unit-btn.active.unit4 {
+  color: var(--accent-text);
+}
+
+[data-theme="dark"] .topbar-unit-btn.active {
+  background: #272730;
+}
+
+@media (max-width: 960px) {
+  .topbar-unit-switch {
+    display: inline-flex;
+    margin-left: 2px;
+  }
+  .topbar-unit-crumb-wrap {
+    display: none;
+  }
+  .topbar-left {
+    gap: 8px;
+    min-width: 0;
+  }
+  .topbar-crumb {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 4px;
+  }
+  .topbar-left {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .topbar-right {
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .topbar .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .topbar-right .cmdk-btn {
+    padding: 0;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    justify-content: center;
+    border-radius: 9px;
+  }
+  .topbar-right .cmdk-btn kbd,
+  .topbar-right .cmdk-btn .cmdk-label {
+    display: none;
+  }
+  .topbar-unit-btn {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar-right .icon-btn[aria-label="Upload"] {
+    display: none;
+  }
+}
+
+/* Keep unit indicator dot inline with plan task metadata */
+.plan-task-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-task-meta .dot {
+  flex-shrink: 0;
+}
+
+/* Unit-scoped single-column hero helper for Dashboard & Grades */
+.unit-cards.single-unit {
+  grid-template-columns: 1fr;
+}
+
+.grade-hero-grid.single-unit {
+  grid-template-columns: 1fr;
+}
+
+.grades-main-grid.single-unit {
+  grid-template-columns: 1fr;
+}
+
+.grades-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Unit-scoped hero banner tint for Unit 3 Dashboard */
+.nextup-card.u3-hero {
+  background: linear-gradient(135deg, #21153b 0%, #372363 48%, #5239a0 100%);
+}
+
+[data-theme="dark"] .nextup-card.u3-hero {
+  background: linear-gradient(135deg, #1b1330 0%, #2b1d52 48%, #412d82 100%);
+}
+
+/* Plan filter quiet toggle */
+.plan-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+}
+
+.plan-scope-btn:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* Unit 3 Learn focus icon accent */
+.learn-focus-icon.unit3 {
+  background: var(--purple-soft);
+  color: var(--purple-text);
+}
+
+/* Small calm unit-mode note above Practice hub cards */
+.practice-unit-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.practice-unit-kicker.unit3 {
+  color: var(--purple-text);
+}
+
+.practice-unit-kicker.unit4 {
+  color: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unit-switch-tab,
+  .unit-compact-btn,
+  .plan-scope-btn {
+    transition: none;
+  }
+}

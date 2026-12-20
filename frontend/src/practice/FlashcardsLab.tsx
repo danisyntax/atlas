@@ -36,6 +36,12 @@ export default function FlashcardsLab() {
       .catch((e) => setError(e.message))
   }, [unit])
 
+  useEffect(() => {
+    const p = searchParams.get('unit')
+    const nextUnit: 'all' | 'unit4' | 'unit3' = p === 'unit4' || p === 'unit3' ? p : 'all'
+    if (nextUnit !== unit) setUnit(nextUnit)
+  }, [searchParams, unit])
+
   useEffect(() => { load(unit) }, [unit, load])
 
   const changeUnit = (u: 'all' | 'unit4' | 'unit3') => {

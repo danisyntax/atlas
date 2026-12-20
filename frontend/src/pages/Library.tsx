@@ -179,6 +179,14 @@ export default function Library() {
   useEffect(() => { loadFiles() }, [loadFiles])
 
   useEffect(() => {
+    const fp = searchParams.get('filter')
+    if (fp && ['all', 'pending', 'unit4', 'unit3', 'inbox'].includes(fp)) {
+      setFilter(fp as FilterKey)
+      setPackId('')
+    }
+  }, [searchParams])
+
+  useEffect(() => {
     const f = searchParams.get('file')
     if (f) {
       setPreviewStack([f])

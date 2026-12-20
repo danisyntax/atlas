@@ -5,6 +5,7 @@ import {
   ArrowRight, CheckCircle2, FileCheck2, FileText, FileUp, FolderOpen, Image as ImageIcon, Plus, Target, Upload, Workflow,
 } from 'lucide-react'
 import { get } from '../api'
+import { useActiveUnit } from '../unitContext'
 import PdfThumb from '../components/PdfThumb'
 import PaperViewer from '../components/PaperViewer'
 import UploadReviewModal from '../components/UploadReviewModal'
@@ -20,12 +21,22 @@ const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg']
 
 export default function ReviewHome() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const { activeUnit } = useActiveUnit()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [data, setData] = useState<any | null>(null)
   const [error, setError] = useState('')
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [uploadUnit, setUploadUnit] = useState<'unit4' | 'unit3'>('unit4')
+  const [uploadUnit, setUploadUnit] = useState<'unit4' | 'unit3'>(activeUnit)
   const [viewerFile, setViewerFile] = useState<any | null>(null)
+
+  const urlUnit = searchParams.get('unit')
+  const scope: 'unit3' | 'unit4' | 'all' = urlUnit === 'all' ? 'all' : (urlUnit === 'unit3' || urlUnit === 'unit4' ? urlUnit : activeUnit)
+
+  const setScope = (nextScope: 'unit3' | 'unit4' | 'all') => {
+    const next = new URLSearchParams(searchParams)
+    next.set('unit', nextScope)
+    setSearchParams(next, { replace: true })
+  }
 
   const load = useCallback(() => {
     setError('')
@@ -41,7 +52,8 @@ export default function ReviewHome() {
   if (!data) return <div className="page"><div className="card card-pad"><div className="empty-state"><Spinner size={22} /><p>Opening your reviews…</p></div></div></div>
 
   const reviews: any[] = data.reviews || []
-  const papers: any[] = data.papers || []
+  const papers: any[] = (data.papers || []).filter((p: any) => scope === 'all' || p.unit_id === scope)
+  const visibleUnits = UNITS.filter((u) => scope === 'all' || u.id === scope)
   const paperGroups = Array.from(new Set<string>(papers.map((p: any) => String(p.group))))
 
   const openUpload = (unit: 'unit4' | 'unit3') => { setUploadUnit(unit); setUploadOpen(true) }
@@ -50,15 +62,24 @@ export default function ReviewHome() {
     <div className="page wide review-home">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Post-exam review</h1>
-          <p className="page-sub">Pick a question or paper to go through what cost you marks — and fix it. Upload any past paper or marked script and it opens right here.</p>
+          <h1 className="page-title">{scope === 'all' ? 'Post-exam review' : `${unitLabel(scope)} · Post-exam review`}</h1>
+          <p className="page-sub">
+            {scope === 'all'
+              ? 'Pick a question or paper to go through what cost you marks — and fix it.'
+              : `Focused on ${unitLabel(scope)} papers, scripts and mistake cards.`}
+          </p>
         </div>
-        <div className="page-actions">
-          <button className="btn btn-primary" onClick={() => openUpload('unit4')}><Upload /> Upload paper or script</button>
+        <div className="page-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="seg seg-sm">
+            <button className={cls(scope === 'unit3' && 'active')} onClick={() => setScope('unit3')}><span className="dot unit3" /> Unit 3</button>
+            <button className={cls(scope === 'unit4' && 'active')} onClick={() => setScope('unit4')}><span className="dot unit4" /> Unit 4</button>
+            <button className={cls(scope === 'all' && 'active')} onClick={() => setScope('all')}>Both</button>
+          </div>
+          <button className="btn btn-primary" onClick={() => openUpload(scope === 'all' ? activeUnit : scope)}><Upload /> Upload paper or script</button>
         </div>
       </div>
 
-      {UNITS.map((unit) => {
+      {visibleUnits.map((unit) => {
         const unitReviews = reviews.filter((r: any) => r.unit_id === unit.id)
         return (
           <section className="review-unit-section" key={unit.id}>
@@ -127,7 +148,7 @@ export default function ReviewHome() {
             <div className="eyebrow">Open in the built-in viewer</div>
             <h2>Past papers, scripts &amp; examiner reports</h2>
           </div>
-          <button className="btn btn-secondary btn-sm" onClick={() => openUpload('unit4')}><Upload /> Upload</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => openUpload(scope === 'all' ? activeUnit : scope)}><Upload /> Upload</button>
         </div>
         {paperGroups.map((group) => (
           <div className="paper-group" key={group}>
