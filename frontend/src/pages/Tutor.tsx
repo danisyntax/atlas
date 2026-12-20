@@ -12,9 +12,9 @@ import { cls, formatWhen } from '../utils'
 import type { ChatMessage, Source } from '../types'
 
 const SUGGESTED_FALLBACK: Record<string, string[]> = {
-  all: ['What should I focus on today for Unit 4?', 'Explain BCS flowchart symbols like I’m starting from scratch.', 'What makes a SMART objective for a PID?'],
-  unit4: ['What do examiners say loses marks in test plans?', 'Why did my original solar quote code print two quotes?'],
-  unit3: ['How do I write lessons learned that aren’t an evaluation?', 'Walk me through a strong Gantt and cost plan.'],
+  all: ['Teach me how to write a Distinction PID step by step', 'Walk me through BCS flowcharts and quiz me one step at a time', 'Break down how to write a 6/6 Unit 4 test plan'],
+  unit4: ['Break down how to write a 6/6 Unit 4 test plan', 'Teach me validation retry loops in Python with examples'],
+  unit3: ['Teach me how to write a Distinction PID step by step', 'How do I write lessons learned that aren’t an evaluation?'],
 }
 
 export default function Tutor() {
@@ -213,8 +213,8 @@ export default function Tutor() {
             {showEmpty && !loadingConv && (
               <div className="tutor-empty">
                 <div className="tutor-orb"><Sparkles /></div>
-                <h2>Ask Atlas about your units &amp; textbooks</h2>
-                <p>Short, ADHD-friendly answers grounded in your Unit 3 &amp; 4 files, full textbooks &amp; general IT files in Inbox, built-in lessons and examiner reports. When you allow it, Atlas can search the web — and if you’re offline, it uses your library only.</p>
+                <h2>Your BTEC revision guide &amp; tutor</h2>
+                <p>Atlas teaches directly from your PDFs, textbooks, lessons and examiner reports — with worked examples, step-by-step write-up guides and one-question-at-a-time mastery checks.</p>
                 <div className="tutor-suggestions">
                   {currentSuggestions.slice(0, 4).map((s) => (
                     <button key={s} className="tutor-suggestion" onClick={() => send(s)}>
