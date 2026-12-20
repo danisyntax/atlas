@@ -1,4 +1,9 @@
-# Atlas — Units 3 & 4
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/atlas-logo.png">
+    <img src="docs/atlas-logo-light.png" alt="Atlas" width="320">
+  </picture>
+</h1>
 
 A clean, Apple-inspired, single-user learning hub for **Pearson BTEC Level 3 National in Computing**:
 
