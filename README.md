@@ -253,6 +253,7 @@ The flowchart behaves like a Visio-style sheet instead of a boxed canvas:
 
 - **The sheet fills the workspace** below the compact Practice toolbar (about 1140 × 800 px at 1440 × 950) and has no right-hand sidebar. **Fullscreen** uses the browser Fullscreen API (falling back to a fixed overlay) for a true 100 vw × 100 vh sheet; **Esc** exits.
 - **Endless pan & zoom** — drag any empty part of the sheet to pan (or hold Space / middle-mouse); two-finger scroll pans; **Ctrl/⌘ + scroll** zooms at the pointer; the zoom pill has −, %, +, **Fit** and clicking the % resets to 100%. Node coordinates are no longer clamped to a 980 × 660 box.
+- **Scroll where the pointer is** — wheeling over any floating overlay (the Result checklist, Checks, Brief, Inspector, scenario palette or action bars) scrolls that panel/toolbar under the pointer instead of panning the sheet behind it; panel scrolling is contained (reaching an end never hands the wheel to the canvas or page) and supports touch panning. Wheeling over the open sheet still pans it, and Ctrl/⌘+scroll zooms there.
 - **Everything else is a floating overlay** — no layout pushing:
   - top-left: scenario picker (opens scenarios + **New scenario**) and the shape palette; in review mode a compact review pill with **Review** back and reset;
   - top-right: **Brief**, **Checks** (live count), **Result** (saved score), **History**, **Inspect**, primary **Check my work**, and fullscreen;

@@ -566,10 +566,14 @@ export default function FlowchartLab() {
   }, [loaded, viewportEl])
 
   // Native wheel: two-finger scroll pans the sheet; Ctrl/Cmd+scroll (pinch) zooms at the cursor.
+  // Wheels over floating overlays (result checklist, checks, brief, inspector, bars) scroll what is under
+  // the pointer instead of panning the sheet behind it.
   useEffect(() => {
     const el = viewportEl
     if (!el) return
     const onWheel = (e: WheelEvent) => {
+      const target = e.target as Element | null
+      if (target?.closest?.('.flow-overlay')) return
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
         const rect = el.getBoundingClientRect()

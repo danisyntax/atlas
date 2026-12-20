@@ -1943,3 +1943,8 @@ ul, ol {
 .markdown li.task-list-item { list-style: none; margin-left: -18px; }
 .markdown li.task-list-item input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -1px; accent-color: var(--accent); }
 .markdown del { color: var(--text-2); }
+
+/* Flowchart overlays scroll where the pointer is; reaching an end must not scroll or pan the sheet behind. */
+.flow-studio .flow-panel-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.flow-studio .flow-actions,
+.flow-studio .flow-palette-float { overscroll-behavior: contain; }
