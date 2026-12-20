@@ -10,7 +10,7 @@ REVIEW_SEEDS = [
         "title": "Unit 4 · Activity 1 — Flowchart",
         "unit_id": "unit4",
         "kind": "seeded",
-        "file_name": "activity1flowchart_[Registration number]_Mensah_D.pdf",
+        "file_name": "activity1flowchart_submission.pdf",
         "summary": "You scored 7/10 (Band 2) on Activity 1. Your BCS shapes and four area bands are right, but your length check accepts 3–15 m instead of 5–15, your error outputs are dead ends, and oval “connectors” split the chart into columns. The five fixes below take the same flowchart to 10/10.",
         "mistakes": [
             {

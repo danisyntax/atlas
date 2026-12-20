@@ -260,7 +260,7 @@ export default function Settings() {
           <section className="card card-pad">
             <div className="card-header"><h2 className="card-title"><User /> Your name</h2></div>
             <div className="settings-inline">
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Daniel" maxLength={40} />
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="danisyntax" maxLength={40} />
               <button className="btn btn-primary" onClick={saveName} disabled={savingName || !name.trim() || name.trim() === data.user_name}>{savingName ? <Loader2 className="spin" /> : <Save />} Save</button>
             </div>
           </section>

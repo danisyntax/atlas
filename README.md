@@ -21,7 +21,7 @@ Atlas is a “modded NotebookLM” built for one job: turn your notes, mocks, ex
 ## Quick start
 
 ```bash
-cd "/Users/dani/Downloads/Daniel Mensa/atlas"
+cd /path/to/atlas   # from your local clone
 
 # 1. Optional — add your OpenCode API key
 #    Either on the Atlas website: Settings → AI & mode → paste key → Save
@@ -428,7 +428,7 @@ Layout audit: **90 page/viewport combinations → 0 issues** (Practice home, Rev
 - **PDF viewer** is PDF.js 4.10 loaded locally with its worker bundled by Vite; no external CDN. Supports page navigation/jump, zoom 35–320%, fit-width, rotation, keyboard arrows/+/− and internal scrolling. Library PDFs default to the viewer with an Extracted text tab; PaperViewer modal in Post-exam review and generated/curated exam sheets use the same viewer or structured components.
 - **Infinite generator** is deterministic given a seed and creates new data + answers from templates, not arbitrary new domains; all generated flow/testplan/Python scenarios are auto-graded with the fresh numbers, while generated Unit 3 scenarios are exam sheets linked to the Unit 3 workspaces (no automatic free-text grader for generated Unit 3 answers).
 - **Offline vs online:** Offline mode blocks all AI and web requests in the backend (`web_search`, Tutor, AI sorting and review analysis all short-circuit). Online mode without a key still performs web search in Tutor (if `ATLAS_WEB_ENABLED=1`) and summarises local sources.
-- **AI calls:** the Settings **Test connection** button was verified live with Daniel’s saved OpenCode Go key on 2026-12-19 — it returned `OK` from **DeepSeek V4.1 Flash 1214** at **High** effort via `https://opencode.ai/inference/go/openai/v1`. Tutor, AI file sorting and review AI analysis were exercised with mocked providers/HTTP clients; a full live end-to-end run of those features (beyond Test connection) is still worth doing. The key is stored unencrypted in the local SQLite settings table (single-user Mac app); use `.env` instead if you prefer it outside the DB.
+- **AI calls:** the Settings **Test connection** button was verified live with your saved OpenCode Go key on 2026-12-19 — it returned `OK` from **DeepSeek V4.1 Flash 1214** at **High** effort via `https://opencode.ai/inference/go/openai/v1`. Tutor, AI file sorting and review AI analysis were exercised with mocked providers/HTTP clients; a full live end-to-end run of those features (beyond Test connection) is still worth doing. The key is stored unencrypted in the local SQLite settings table (single-user Mac app); use `.env` instead if you prefer it outside the DB.
 - **Editable flowchart draft** is a faithful rebuild from the extracted PDF text, not an original file round-trip: 25 shapes/27 connections reproduce all five flagged mistakes. The rubric check reaches 10/10 after fixing the length limit and adding the three loops; the off-page ovals and presence checks are guided by the review cards rather than penalised separately by the 10-point grader.
 - **MPP** is a best-effort readable string extract; **Project XML** gets full task/resource parsing. `.pub` and legacy `.doc/.ppt` are inventoried/downloadable but not parsed.
 - **Browser uploads** are sent one file at a time within a pack; for very large collections use the `materials/` inbox folder (scanner handles ZIPs and folders, dedupes, preserves originals).

@@ -66,7 +66,7 @@ U4_COMPONENTS = [
 ]
 
 DEFAULT_SETTINGS = {
-    "user_name": "Daniel",
+    "user_name": "danisyntax",
     "daily_minutes": 60,
     "theme": "system",
     "paused_dates": [],
@@ -959,10 +959,10 @@ PYTHON_SCENARIOS = [
             "Print `Hello <name>` on the first line.",
             "Print `Address: <address>` on the second line.",
         ],
-        "examples": [{"input": "Daniel\n12 Solar Road", "output": "Hello Daniel\nAddress: 12 Solar Road"}],
+        "examples": [{"input": "danisyntax\n12 Solar Road", "output": "Hello danisyntax\nAddress: 12 Solar Road"}],
         "starter": "name = input(\"Enter customer name: \")\n# your code here\n",
         "tests": [
-            {"name": "Typical customer", "runs": [{"stdin": "Daniel\n12 Solar Road\n", "stdout_contains": ["Hello Daniel", "Address: 12 Solar Road"]}]},
+            {"name": "Typical customer", "runs": [{"stdin": "danisyntax\n12 Solar Road\n", "stdout_contains": ["Hello danisyntax", "Address: 12 Solar Road"]}]},
             {"name": "Different name", "runs": [{"stdin": "Sam\n4 Panel Lane\n", "stdout_contains": ["Hello Sam", "Address: 4 Panel Lane"]}]},
         ],
         "static_checks": [

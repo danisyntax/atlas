@@ -13,7 +13,7 @@ def test_health_dashboard_and_seed(client):
     assert h["storage"]["file_count"] >= 15
 
     d = client.get("/api/dashboard").json()
-    assert d["user_name"] == "Daniel"
+    assert d["user_name"] == "danisyntax"
     assert len(d["sessions"]) == 5
     assert d["next_session"]["id"] == "u4-s1"
     assert d["next_session"]["code"] == "31771H"
@@ -257,8 +257,8 @@ def test_tutor_offline_rag_conversation_and_delete(client):
 def test_settings_validation_and_cap(client):
     s = client.get("/api/settings").json()
     assert s["daily_minutes"] == 60 and len(s["sessions"]) == 5
-    r = client.patch("/api/settings", json={"daily_minutes": 200, "user_name": "  Daniel  "}).json()
-    assert r["daily_minutes"] == 60 and r["user_name"] == "Daniel"
+    r = client.patch("/api/settings", json={"daily_minutes": 200, "user_name": "  danisyntax  "}).json()
+    assert r["daily_minutes"] == 60 and r["user_name"] == "danisyntax"
     r = client.patch("/api/settings", json={"daily_minutes": 30}).json()
     assert r["daily_minutes"] == 30
     # plan respects the lower limit

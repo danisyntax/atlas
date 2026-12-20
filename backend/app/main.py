@@ -154,7 +154,7 @@ def health() -> dict[str, Any]:
 def get_settings() -> dict[str, Any]:
     with get_db() as conn:
         return {
-            "user_name": get_setting(conn, "user_name", "Daniel"),
+            "user_name": get_setting(conn, "user_name", "danisyntax"),
             "daily_minutes": int(get_setting(conn, "daily_minutes", 60) or 60),
             "theme": get_setting(conn, "theme", "system"),
             "paused_dates": get_setting(conn, "paused_dates", []) or [],
@@ -170,7 +170,7 @@ def get_settings() -> dict[str, Any]:
 def patch_settings(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     with get_db() as conn:
         if "user_name" in body:
-            name = str(body["user_name"]).strip()[:40] or "Daniel"
+            name = str(body["user_name"]).strip()[:40] or "danisyntax"
             set_setting(conn, "user_name", name)
         if "daily_minutes" in body:
             try:
@@ -292,7 +292,7 @@ def dashboard() -> dict[str, Any]:
         last_activity = conn.execute("SELECT kind, detail, unit_id, created_at FROM activity_log ORDER BY id DESC LIMIT 1").fetchone()
         ps = progress_summary(conn)
         return {
-            "user_name": get_setting(conn, "user_name", "Daniel"),
+            "user_name": get_setting(conn, "user_name", "danisyntax"),
             "now": now.isoformat(timespec="seconds"),
             "today": now.strftime("%Y-%m-%d"),
             "next_session": next_session(conn, now),
