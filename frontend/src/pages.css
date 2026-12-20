@@ -1668,7 +1668,7 @@ button.input-sm { height: 32px; }
   border: 1px solid var(--border);
   background-color: var(--surface-2);
   background-image: radial-gradient(circle, var(--canvas-grid) 1.2px, transparent 1.3px);
-  overflow: hidden;
+  overflow: clip;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

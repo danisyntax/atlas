@@ -77,7 +77,7 @@ from .python_runner import grade_python, run_code
 from .seed import init_db
 from .setup_imports import setup_files, sort_starters
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.1.0"
 
 
 @asynccontextmanager

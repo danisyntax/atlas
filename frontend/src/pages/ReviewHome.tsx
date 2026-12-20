@@ -150,7 +150,16 @@ export default function ReviewHome() {
           </div>
           <button className="btn btn-secondary btn-sm" onClick={() => openUpload(scope === 'all' ? activeUnit : scope)}><Upload /> Upload</button>
         </div>
-        {paperGroups.map((group) => (
+        {paperGroups.length === 0 ? (
+          <div className="card card-pad">
+            <div className="empty-state" style={{ padding: '24px 10px' }}>
+              <div className="empty-icon"><FileText /></div>
+              <h3>No {scope === 'all' ? '' : `${unitLabel(scope)} `}papers or reports yet</h3>
+              <p>Upload past papers, marked scripts or examiner reports to see inline PDF thumbnails and open them here.</p>
+              <button className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => openUpload(scope === 'all' ? activeUnit : scope)}><Upload /> Upload paper or script</button>
+            </div>
+          </div>
+        ) : paperGroups.map((group) => (
           <div className="paper-group" key={group}>
             <div className="paper-group-title">{group}</div>
             <div className="paper-thumb-grid">

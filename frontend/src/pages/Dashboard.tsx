@@ -104,7 +104,8 @@ export default function Dashboard() {
   const c = nextSession ? countdownParts(nextSession.start_iso, now) : null
   const daysToActive = unitNextSession ? Math.max(0, Math.ceil((new Date(unitNextSession.start_iso).getTime() - nowMs) / 86400000)) : null
   const unitLessons = (data.continue_learning || []).filter((l: any) => l.unit_id === activeUnit)
-  const unitAttempts = (data.recent_attempts || []).filter((a: any) => activeUnit === 'unit3' ? a.tool === 'unit3' : a.tool !== 'unit3')
+  const isU3Attempt = (a: any) => a.tool === 'u3' || a.tool === 'unit3'
+  const unitAttempts = (data.recent_attempts || []).filter((a: any) => activeUnit === 'unit3' ? isU3Attempt(a) : !isU3Attempt(a))
   const unitFiles = (data.recent_files || []).filter((f: any) => f.unit_id === activeUnit || f.unit_id === 'inbox')
   const visibleFiles = unitFiles.length ? unitFiles : (data.recent_files || []).slice(0, 4)
 
@@ -317,8 +318,8 @@ export default function Dashboard() {
           <div className="study-log-empty">
             <p className="card-sub">Nothing logged yet. Finish a lesson card, rate a flashcard or press “Check my work” — every action is written to your local database straight away and appears here.</p>
             <div className="study-log-actions">
-              <button className="btn btn-primary btn-sm" onClick={() => navigate('/learn')}><GraduationCap /> Open modules</button>
-              <button className="btn btn-secondary btn-sm" onClick={() => navigate('/practice?tab=flashcards')}><BookOpen /> Rate flashcards</button>
+              <button className="btn btn-primary btn-sm" onClick={() => navigate(`/learn?unit=${activeUnit}`)}><GraduationCap /> Open modules</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=flashcards&unit=${activeUnit}`)}><BookOpen /> Rate flashcards</button>
             </div>
           </div>
         )}
@@ -479,15 +480,27 @@ export default function Dashboard() {
                 <ArrowRight />
               </Link>
             )}
-            <div>
-              {visibleFiles.map((f: any) => (
-                <Link to={`/library?file=${f.id}`} key={f.id} className="recent-file-row" style={{ color: 'inherit' }}>
-                  <span className={cls('dot', f.unit_id === 'unit3' ? 'unit3' : f.unit_id === 'unit4' ? 'unit4' : 'orange')} />
-                  <span className="recent-file-name">{f.name}</span>
-                  <span className="recent-file-meta">{f.assignment || unitLabel(f.unit_id)}</span>
-                </Link>
-              ))}
-            </div>
+            {visibleFiles.length ? (
+              <div>
+                {visibleFiles.map((f: any) => (
+                  <Link to={`/library?file=${f.id}`} key={f.id} className="recent-file-row" style={{ color: 'inherit' }}>
+                    <span
+                      className={cls('dot', f.sort_status === 'pending' ? 'orange' : f.unit_id === 'unit3' ? 'unit3' : f.unit_id === 'unit4' ? 'unit4' : '')}
+                      style={f.sort_status !== 'pending' && f.unit_id !== 'unit3' && f.unit_id !== 'unit4' ? { background: '#0f766e' } : undefined}
+                    />
+                    <span className="recent-file-name">{f.name}</span>
+                    <span className="recent-file-meta">{f.assignment || unitLabel(f.unit_id)}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state" style={{ padding: '18px 10px' }}>
+                <div className="empty-icon"><FolderOpen /></div>
+                <h3>No files uploaded yet</h3>
+                <p>Drop PDFs, notes or ZIP archives to make them searchable in Tutor.</p>
+                <button className="btn btn-secondary btn-sm" style={{ marginTop: 6 }} onClick={openUpload}><Upload /> Upload files</button>
+              </div>
+            )}
           </section>
 
           <section className="card card-pad ai-nudge">
@@ -502,7 +515,7 @@ export default function Dashboard() {
                     : 'Online mode needs an API key — add it in Settings → AI.'}
               </p>
             </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => navigate('/tutor')}>Open <ArrowRight /></button>
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/tutor?unit=${activeUnit}`)}>Open <ArrowRight /></button>
           </section>
         </div>
       </div>
@@ -522,6 +535,7 @@ function activityMeta(kind: string, detail: string): { icon: React.ReactNode; ti
 }
 
 function attemptTitle(a: any): string {
+  if (a.feedback?.scenario_title) return String(a.feedback.scenario_title)
   const map: Record<string, string> = {
     'solar-quote': 'Flowchart · Solar quotation', 'validated-age': 'Flowchart · Age check warm-up',
     'solar-quote-testplan': 'Test plan · Solar quotation', 'py-hello': 'Python · Hello, solar customer',
@@ -529,7 +543,18 @@ function attemptTitle(a: any): string {
     'py-debug': 'Python · Debug the broken quote', 'u3-pid': 'Unit 3 · Project Initiation Document',
     'u3-plans': 'Unit 3 · Gantt, resource & cost plan', 'u3-checkpoint': 'Unit 3 · Checkpoint report', 'u3-email': 'Unit 3 · Sponsor email',
   }
-  return map[a.scenario_id] || a.scenario_id
+  if (map[a.scenario_id]) return map[a.scenario_id]
+  if (typeof a.scenario_id === 'string' && a.scenario_id.startsWith('gen-')) {
+    const cleaned = a.scenario_id
+      .replace(/^gen-(?:u[34]-)?/, '')
+      .replace(/-\d+$/, '')
+      .replace(/[-_]+/g, ' ')
+      .trim()
+    if (cleaned) {
+      return cleaned.replace(/\b\w/g, (ch: string) => ch.toUpperCase())
+    }
+  }
+  return a.scenario_id
 }
 
 function toolLabel(tool: string): string {
