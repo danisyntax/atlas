@@ -89,3 +89,55 @@ def test_tutor_offline_when_web_unavailable(client, monkeypatch):
     assert r["web_used"] is False
     assert "No internet access detected" in r["answer"]
     assert r["used_ai"] is False
+
+
+def test_revision_guide_skill_loaded_and_bans_defeatist_openers():
+    prompt = ai.load_revision_skill()
+    assert prompt == ai.SYSTEM_PROMPT
+    assert not prompt.startswith("---")
+    assert "Quick check first" in prompt
+    assert "What your sources confirm" in prompt
+    assert "One question at a time" in prompt
+    assert "worked mini-example" in prompt
+    assert ai._tutor_max_tokens("default") >= 2200
+    assert ai._tutor_max_tokens("high") >= 4096
+    assert ai._tutor_max_tokens("max") >= 6144
+
+
+def test_tutor_followup_inherits_context_and_scales_max_tokens(client, monkeypatch):
+    monkeypatch.setattr(ai, "ai_configured", lambda: True)
+    monkeypatch.setattr(ai, "WEB_ENABLED", True)
+    monkeypatch.setitem(ai._RUNTIME, "effort", "high")
+    web_calls = []
+    monkeypatch.setattr(ai, "web_search", lambda q, max_results=3: (web_calls.append(q) or ([], True)))
+    seen = {}
+
+    def fake_chat(messages, temperature=0.2, max_tokens=900):
+        seen["messages"] = messages
+        seen["max_tokens"] = max_tokens
+        return "## How to write your PID\n\nStart with the business purpose [S1]. Ready to draft your first SMART objective?"
+
+    monkeypatch.setattr(ai, "chat_completion", fake_chat)
+
+    history = [
+        {"role": "user", "content": "What is expected of my PID?"},
+        {"role": "assistant", "content": "Your Unit 3 PID (22 marks) proves the project is worth doing."},
+    ]
+    from app import db
+
+    with db.get_db() as conn:
+        res = ai.tutor_reply(
+            conn,
+            "Break it down a bit more, What do I write up",
+            history,
+            use_web=True,
+            unit_filter="all",
+        )
+    assert res["used_ai"] is True
+    assert seen["max_tokens"] >= 4096
+    assert web_calls == [], f"Expected no web search on local-grounded follow-up, got {web_calls}"
+    # Every unit-specific source must stay in Unit 3 (never hijacked by Unit 4 examiner reports)
+    assert res["sources"]
+    assert all(s.get("unit_id") in (None, "unit3") for s in res["sources"]), res["sources"]
+    assert "Never open with 'Quick check first'" in seen["messages"][-1]["content"]
+    assert seen["messages"][0]["content"] == ai.SYSTEM_PROMPT

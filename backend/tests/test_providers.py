@@ -191,7 +191,7 @@ def test_custom_endpoint_live_local_transport(fresh):
             assert len(calls) == 2
             path, token, body = calls[1]
             assert path == "/ask" and token == "private-dummy-token"
-            assert body["engine"] == "school" and body["params"]["limit"] == 800
+            assert body["engine"] == "school" and body["params"]["limit"] == 2200
             assert "Explain a PID" in body["question"] and "private-dummy-token" not in str(body)
             fresh.patch("/api/settings", json={"ai_mode": "offline"})
             assert not fresh.post("/api/settings/ai/test").json()["ok"]

@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 import threading
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -183,16 +184,93 @@ def model_label(model_id: str) -> str:
             return preset["label"]
     return model_id
 
-SYSTEM_PROMPT = """You are Atlas, a focused BTEC Level 3 Computing tutor for Units 3 (31770H) and 4 (31771H), plus general Computing & IT reference material stored in the student's Library Inbox.
-Rules:
-- Be concise and visual: short paragraphs, bullets, bold key terms and compact GitHub-style Markdown tables (header row, divider row, no blank lines inside) for comparisons, grade boundaries or mark data. Aim for 120–220 words unless asked for more.
-- Default to the provided SOURCES. Cite them inline like [S1] or [S2] or [W1]. Never invent source details.
-- The student's Inbox holds general IT/CS materials and full multi-unit textbooks (which may cover units beyond Units 3 & 4). Use and cite [S#] from them whenever relevant to the student's question.
-- If the answer is not in the sources, say so briefly; you may add a clearly labelled "Beyond your sources" explanation using general knowledge, or use web results [W1] if provided.
-- For Unit 4, reference mark-scheme band descriptors and examiner-report warnings when relevant.
-- For Unit 3, focus on scenario-specific project management: SMART objectives, PID, Gantt/resources/cost, risk, quality, checkpoint report, sponsor email.
-- Never help with live exam cheating. This is revision and skills practice.
-- Prefer UK English and £."""
+SKILL_PATH = Path(__file__).resolve().parent / "skills" / "revision-guide" / "SKILL.md"
+
+_FALLBACK_SYSTEM_PROMPT = """You are Atlas, an expert BTEC Level 3 Computing revision teacher (Unit 3 31770H, Unit 4 31771H, and general IT/CS textbooks in the Library).
+Synthesise SOURCES internally and just start teaching. Never write "Quick check first: the files in front of me are...", "What your sources confirm:", or complain about which files are attached.
+Attach [S#]/[W#] citations quietly inline. End with one focused check or next step. Use UK English and £."""
+
+
+def load_revision_skill() -> str:
+    """Load the Revision Guide teaching skill markdown, stripping YAML frontmatter."""
+    try:
+        raw = SKILL_PATH.read_text(encoding="utf-8").strip()
+    except OSError:
+        return _FALLBACK_SYSTEM_PROMPT
+    if raw.startswith("---"):
+        parts = raw.split("---", 2)
+        if len(parts) == 3:
+            raw = parts[2].strip()
+    return raw or _FALLBACK_SYSTEM_PROMPT
+
+
+SYSTEM_PROMPT = load_revision_skill()
+
+
+def _tutor_max_tokens(effort: str) -> int:
+    """Allocate generous output budget so reasoning tokens never truncate the visible answer."""
+    return {"max": 6144, "high": 4096, "low": 2200, "default": 2200}.get(effort, 2200)
+
+
+_FOLLOWUP_PHRASES = (
+    "break it down", "break this down", "break that down",
+    "what do i write", "what should i write", "how do i write", "how do i start",
+    "give me an example", "show an example", "more detail", "go deeper", "expand on",
+    "simplify", "eli5", "explain more", "explain again", "make it simpler",
+    "quiz me", "test me", "step by step", "walk me through",
+    "mark this", "check this", "next step", "continue", "keep going",
+)
+_U3_CONTEXT_RE = re.compile(
+    r"\b(?:unit\s*3|u3|31770h?|pid|project initiation|gantt|checkpoint|sponsor email|smart objective|risk matrix)\b",
+    re.I,
+)
+_U4_CONTEXT_RE = re.compile(
+    r"\b(?:unit\s*4|u4|31771h?|flowchart|pseudocode|test\s*plan|solar|python|bcs symbol|evaluation)\b",
+    re.I,
+)
+
+
+def _is_followup_message(message: str) -> bool:
+    low = (message or "").lower().strip()
+    if any(p in low for p in _FOLLOWUP_PHRASES):
+        return True
+    return len(_tokens(message)) < 4
+
+
+def _retrieval_query_and_unit(
+    message: str,
+    history: list[dict[str, str]],
+    unit_filter: str,
+) -> tuple[str, str, bool]:
+    """Enrich short/deictic follow-ups with prior thread topic & unit so retrieval stays on-topic."""
+    is_followup = _is_followup_message(message)
+    search_query = message
+    effective_unit = unit_filter
+    allow_web = True
+
+    if is_followup and history:
+        prior_users = [
+            str(h.get("content") or "").strip()
+            for h in history
+            if h.get("role") == "user" and str(h.get("content") or "").strip()
+        ][-2:]
+        if prior_users:
+            context_tail = " ".join(prior_users)[-240:]
+            search_query = f"{context_tail} {message}".strip()
+            allow_web = False
+        if unit_filter in ("all", "", None):
+            thread_text = " ".join(
+                str(h.get("content") or "")[:300]
+                for h in history[-4:]
+                if h.get("role") in ("user", "assistant")
+            ) + " " + message
+            has_u3 = bool(_U3_CONTEXT_RE.search(thread_text))
+            has_u4 = bool(_U4_CONTEXT_RE.search(thread_text))
+            if has_u3 and not has_u4:
+                effective_unit = "unit3"
+            elif has_u4 and not has_u3:
+                effective_unit = "unit4"
+    return search_query, effective_unit, allow_web
 
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "what", "how", "why", "are", "was", "were", "you", "your",
@@ -876,12 +954,13 @@ def tutor_reply(
     unit_filter: str = "all",
 ) -> dict[str, Any]:
     offline_mode = _RUNTIME["mode"] == "offline"
-    local_sources = search_local(conn, message, unit_filter=unit_filter, limit=5)
+    search_query, effective_unit, should_try_web = _retrieval_query_and_unit(message, history, unit_filter)
+    local_sources = search_local(conn, search_query, unit_filter=effective_unit, limit=5)
     web_results: list[dict[str, Any]] = []
     online = not offline_mode
     web_requested = bool(use_web and WEB_ENABLED and not offline_mode)
-    if web_requested:
-        web_query = f"BTEC Computing {message}" if "btec" not in message.lower() else message
+    if web_requested and (should_try_web or not local_sources):
+        web_query = f"BTEC Computing {search_query[:180]}" if "btec" not in search_query.lower() else search_query[:180]
         web_results, online = web_search(web_query, max_results=3)
 
     # Build citations returned to the UI
@@ -916,7 +995,7 @@ def tutor_reply(
         if web_requested and not online:
             context_parts.append("NOTE: no internet access was available; use only the local sources above.")
         if not context_parts:
-            context_parts.append("No matching local sources were found. Say so, then give a clearly labelled general explanation.")
+            context_parts.append("No matching local excerpts were found for this turn. Teach the topic directly and thoroughly from the conversation history and BTEC Computing standards.")
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         opencode_gateway = _RUNTIME["provider"] == "opencode" and providers.protocol(_RUNTIME) == "chat"
         for h in history[-8:]:
@@ -928,11 +1007,19 @@ def tutor_reply(
                 messages.append(item)
         messages.append({
             "role": "user",
-            "content": f"Student question: {message}\n\nUnit filter: {unit_filter}\n\n" + "\n\n".join(context_parts) + "\n\nAnswer with inline citations [S#]/[W#]. Keep it concise and ADHD-friendly.",
+            "content": (
+                f"Student question: {message}\n\n"
+                f"Unit filter: {effective_unit}\n\n"
+                + "\n\n".join(context_parts)
+                + "\n\nSynthesise the SOURCES internally and teach the answer directly with inline citations [S#]/[W#]. "
+                "Include concrete steps or a short worked example when asked what to write or how to break something down. "
+                "Never open with 'Quick check first', 'What your sources confirm', or comments about which files are attached. "
+                "End with one quick check question or next step."
+            ),
         })
         _reset_last_meta()
         try:
-            answer = chat_completion(messages, temperature=0.2, max_tokens=800)
+            answer = chat_completion(messages, temperature=0.2, max_tokens=_tutor_max_tokens(str(_RUNTIME.get("effort") or "default")))
             used_ai = True
         except AIError as exc:
             ai_error = str(exc)
