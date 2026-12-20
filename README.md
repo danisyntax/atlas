@@ -1,8 +1,6 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="frontend/public/atlas-logo.png">
-    <img src="docs/atlas-logo-light.png" alt="Atlas" width="320">
-  </picture>
+  <img src="frontend/public/atlas-icon-v2.png" alt="" width="112"><br>
+  Atlas
 </h1>
 
 A clean, Apple-inspired, single-user learning hub for **Pearson BTEC Level 3 National in Computing**:

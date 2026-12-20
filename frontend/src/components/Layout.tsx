@@ -142,10 +142,7 @@ export default function Layout() {
       <aside className={cls('sidebar', mobileOpen && 'open')}>
         <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden>
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M12 3.2 4.2 20.2h3.5l1.5-3.6h5.6l1.5 3.6h3.5L12 3.2Zm-1.7 10.5L12 9.6l1.7 4.1h-3.4Z" fill="currentColor" />
-              <circle cx="18.6" cy="5.6" r="2.1" fill="currentColor" opacity=".65" />
-            </svg>
+            <img src="/atlas-icon-v2.png" alt="" />
           </div>
           <div className="brand-text">
             <div className="brand-name">Atlas</div>
