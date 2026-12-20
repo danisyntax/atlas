@@ -11,7 +11,7 @@ import { useToast } from '../components/toast'
 import ScenarioBrief from '../components/ScenarioBrief'
 import { CheckStatusIcon, ErrorState, ScoreRing, Spinner } from '../components/ui'
 import { cls, formatWhen } from '../utils'
-import { modifierLabel, undoRedoAction } from '../platform'
+import { modifierLabel, shortcutLabel, undoRedoAction } from '../platform'
 import type { GradeFeedback } from '../types'
 
 type PortSide = 'top' | 'right' | 'bottom' | 'left'
@@ -966,7 +966,7 @@ export default function FlowchartLab() {
       try { localStorage.removeItem(`atlas:flow:review:${reviewId}`) } catch {}
       setPanel(null)
       window.setTimeout(() => fitView(source.nodes), 50)
-      toast('Reset to the flowchart you submitted')
+      toast(`Reset to your submission — ${shortcutLabel('Z')} to undo`)
       return
     }
     const starter = cleanStarter(scenario.starter_nodes || [], scenario.starter_edges || [])
@@ -975,7 +975,7 @@ export default function FlowchartLab() {
     try { localStorage.removeItem(`atlas:flow:${scenario.id}`) } catch {}
     setPanel(null)
     window.setTimeout(() => fitView(starter.nodes), 50)
-    toast('Canvas reset')
+    toast(`Canvas reset — ${shortcutLabel('Z')} to undo`)
   }
 
   const check = async () => {

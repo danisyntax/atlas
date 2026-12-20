@@ -1948,3 +1948,20 @@ ul, ol {
 .flow-studio .flow-panel-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 .flow-studio .flow-actions,
 .flow-studio .flow-palette-float { overscroll-behavior: contain; }
+
+/* Scrollable result columns keep their cards at full content height (no flex shrink overlap), and
+   checklist rows wrap long labels/fixes inside their card instead of spilling out. */
+.u3-side > * { flex: 0 0 auto; }
+.flow-panel-body > * { flex-shrink: 0; }
+.check-item { min-width: 0; }
+.check-item > div { min-width: 0; }
+.check-item .badge { white-space: nowrap; }
+.check-label, .check-detail, .check-hint,
+.plain-checklist li, .live-check, .live-check span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Restore-cleared-work control shown in lab toolbars after Clear / Reset starter. */
+.restore-clear-group { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.restore-clear-group .btn { min-width: 0; }
+.restore-clear-group .icon-btn { width: 30px; height: 30px; flex-shrink: 0; }
+.restore-cleared-btn { white-space: nowrap; }
+.restore-cleared-btn svg { flex-shrink: 0; }

@@ -218,6 +218,12 @@ Generated scenarios persist in SQLite (latest 30 per kind, latest 3 shown as chi
 
 All practice checks are deterministic, run locally, save to SQLite, and return a **score out of 10** plus checks with exact fixes. Nothing is graded on a curve.
 
+### Accidental clears & restore
+
+- **Unit 3 workspaces, Test plan and Python lab:** pressing **Clear** / **Reset starter** keeps a per-scenario backup of what was replaced. A **Restore cleared work** (or **Restore previous code**) button appears next to the action, survives a page reload, and brings the draft (and any feedback shown with it) back with one click; the small × dismisses the backup. Restoring puts the draft back in local auto-save.
+- **Flowchart builder:** resetting the canvas or the review draft is recorded in the flowchart undo history — press `⌘Z` / `Ctrl+Z` (the confirmation toast shows your device’s shortcut) to restore it.
+- **Checklist layout:** result checklists are designed to wrap long labels and fix hints inside their cards; the Unit 3 sticky results rail scrolls internally with full-height cards (no overlapping checklist/history cards), and the flowchart Result/Checks panels scroll their own content. Covered by the Playwright layout suite at desktop, phone and compact widths.
+
 ### Python lab (mini IDE)
 
 A CodeMirror 6 editor with Python syntax highlighting, line numbers, a console, stdin box and attempt history. Five scenarios build from the skills in the Unit 4 specification:

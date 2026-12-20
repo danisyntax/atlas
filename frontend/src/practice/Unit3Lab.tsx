@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  CheckCircle2, ChevronRight, ClipboardList, Clock, FileText, History, Loader2, RotateCcw, Target,
+  CheckCircle2, ChevronRight, ClipboardList, Clock, FileText, History, Loader2, RotateCcw, Target, Undo2, X,
 } from 'lucide-react'
 import { get, post } from '../api'
 import { useToast } from '../components/toast'
 import { CheckStatusIcon, ErrorState, ScoreRing, Spinner } from '../components/ui'
 import { cls, formatWhen } from '../utils'
 import type { GradeFeedback } from '../types'
+
+type ClearedSnapshot = { fields: Record<string, string>; feedback: GradeFeedback | null }
 
 export default function Unit3Lab() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -17,6 +19,7 @@ export default function Unit3Lab() {
   const [taskId, setTaskId] = useState(searchParams.get('task') || 'u3-pid')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [feedback, setFeedback] = useState<GradeFeedback | null>(null)
+  const [cleared, setCleared] = useState<ClearedSnapshot | null>(null)
   const [attempts, setAttempts] = useState<any[]>([])
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
@@ -44,6 +47,17 @@ export default function Unit3Lab() {
       const raw = localStorage.getItem(`atlas:u3:${task.id}`)
       if (raw) draft = JSON.parse(raw)
     } catch {}
+    let backup: ClearedSnapshot | null = null
+    try {
+      const raw = localStorage.getItem(`atlas:u3:${task.id}:cleared`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && parsed.fields && typeof parsed.fields === 'object') {
+          backup = { fields: parsed.fields, feedback: parsed.feedback ?? null }
+        }
+      }
+    } catch {}
+    setCleared(backup)
     setFields(draft || {})
     get(`/attempts?tool=u3&scenario_id=${encodeURIComponent(task.id)}&limit=8`).then((d) => {
       setAttempts(d.attempts || [])
@@ -68,9 +82,30 @@ export default function Unit3Lab() {
 
   const reset = () => {
     if (!task) return
+    const hasWork = Object.values(fields).some((v) => (v || '').trim().length > 0) || feedback !== null
+    if (hasWork) {
+      const snapshot: ClearedSnapshot = { fields: { ...fields }, feedback }
+      setCleared(snapshot)
+      try { localStorage.setItem(`atlas:u3:${task.id}:cleared`, JSON.stringify(snapshot)) } catch {}
+    }
     setFields({}); setFeedback(null)
     try { localStorage.removeItem(`atlas:u3:${task.id}`) } catch {}
-    toast('Workspace cleared')
+    toast(hasWork ? 'Workspace cleared — Restore cleared work brings it back' : 'Workspace cleared')
+  }
+
+  const restoreCleared = () => {
+    if (!task || !cleared) return
+    setFields(cleared.fields)
+    setFeedback(cleared.feedback ?? null)
+    setCleared(null)
+    try { localStorage.removeItem(`atlas:u3:${task.id}:cleared`) } catch {}
+    toast('Cleared work restored')
+  }
+
+  const dismissCleared = () => {
+    if (!task) return
+    setCleared(null)
+    try { localStorage.removeItem(`atlas:u3:${task.id}:cleared`) } catch {}
   }
 
   const loadAttempt = (a: any) => {
@@ -130,6 +165,14 @@ export default function Unit3Lab() {
               <div className="card-sub">{filledFields}/{task.fields.length} sections started · {task.description}</div>
             </div>
             <div className="tp-toolbar-actions">
+              {cleared && (
+                <span className="restore-clear-group">
+                  <button type="button" className="btn btn-secondary btn-sm restore-cleared-btn" onClick={restoreCleared} title="Bring back the work you cleared">
+                    <Undo2 /> Restore cleared work
+                  </button>
+                  <button type="button" className="icon-btn" onClick={dismissCleared} title="Dismiss restore" aria-label="Dismiss restore"><X /></button>
+                </span>
+              )}
               <button className="btn btn-ghost btn-sm" onClick={reset}><RotateCcw /> Clear</button>
               <button className="btn btn-primary" onClick={check} disabled={checking}>{checking ? <Loader2 className="spin" /> : <CheckCircle2 />} Check my work</button>
             </div>

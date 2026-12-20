@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Clock, History, Info, ListChecks, Loader2, Plus, RotateCcw,
-  Sparkles, Target, Trash2, Trophy, XCircle,
+  Sparkles, Target, Trash2, Trophy, Undo2, X, XCircle,
 } from 'lucide-react'
 import { get, post } from '../api'
 import { useToast } from '../components/toast'
@@ -32,6 +32,8 @@ function normalizeRows(raw: any[]): Row[] {
   return (raw || []).map((r) => makeRow(r))
 }
 
+type ClearedPlan = { rows: Row[]; feedback: GradeFeedback | null }
+
 export default function TestPlanLab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { toast } = useToast()
@@ -40,6 +42,7 @@ export default function TestPlanLab() {
   const [scenarioId, setScenarioId] = useState(searchParams.get('scenario') || 'solar-quote-testplan')
   const [rows, setRows] = useState<Row[]>([])
   const [feedback, setFeedback] = useState<GradeFeedback | null>(null)
+  const [cleared, setCleared] = useState<ClearedPlan | null>(null)
   const [attempts, setAttempts] = useState<any[]>([])
   const [checking, setChecking] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -78,6 +81,15 @@ export default function TestPlanLab() {
       const raw = localStorage.getItem(`atlas:testplan:${scenario.id}`)
       if (raw) draft = normalizeRows(JSON.parse(raw))
     } catch {}
+    let backup: ClearedPlan | null = null
+    try {
+      const raw = localStorage.getItem(`atlas:testplan:${scenario.id}:cleared`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (parsed && Array.isArray(parsed.rows)) backup = { rows: normalizeRows(parsed.rows), feedback: parsed.feedback ?? null }
+      }
+    } catch {}
+    setCleared(backup)
     setRows(draft && draft.length ? draft : normalizeRows(scenario.starter_rows || [makeRow()]))
     get(`/attempts?tool=testplan&scenario_id=${encodeURIComponent(scenario.id)}&limit=8`).then((d) => {
       setAttempts(d.attempts || [])
@@ -127,10 +139,31 @@ export default function TestPlanLab() {
 
   const reset = () => {
     if (!scenario) return
+    const hasWork = rows.some((r) => r.purpose.trim() || r.data.trim() || r.expected.trim() || r.actual.trim() || r.comments.trim()) || feedback !== null
+    if (hasWork) {
+      const snapshot: ClearedPlan = { rows: normalizeRows(rows), feedback }
+      setCleared(snapshot)
+      try { localStorage.setItem(`atlas:testplan:${scenario.id}:cleared`, JSON.stringify(snapshot)) } catch {}
+    }
     setRows(normalizeRows(scenario.starter_rows || [makeRow()]))
     setFeedback(null)
     try { localStorage.removeItem(`atlas:testplan:${scenario.id}`) } catch {}
-    toast('Test plan cleared')
+    toast(hasWork ? 'Test plan cleared — Restore cleared work brings it back' : 'Test plan cleared')
+  }
+
+  const restoreCleared = () => {
+    if (!scenario || !cleared) return
+    setRows(cleared.rows)
+    setFeedback(cleared.feedback ?? null)
+    setCleared(null)
+    try { localStorage.removeItem(`atlas:testplan:${scenario.id}:cleared`) } catch {}
+    toast('Cleared test plan restored')
+  }
+
+  const dismissCleared = () => {
+    if (!scenario) return
+    setCleared(null)
+    try { localStorage.removeItem(`atlas:testplan:${scenario.id}:cleared`) } catch {}
   }
 
   const loadAttempt = (a: any) => {
@@ -207,6 +240,14 @@ export default function TestPlanLab() {
             <div className="card-sub">{rows.length === 1 ? '1 row' : `${rows.length} rows`} · {filledRows} started · every band, validation rule, bad data type and boundary needs coverage</div>
           </div>
           <div className="tp-toolbar-actions">
+            {cleared && (
+              <span className="restore-clear-group">
+                <button type="button" className="btn btn-secondary btn-sm restore-cleared-btn" onClick={restoreCleared} title="Bring back the test plan you cleared">
+                  <Undo2 /> Restore cleared work
+                </button>
+                <button type="button" className="icon-btn" onClick={dismissCleared} title="Dismiss restore" aria-label="Dismiss restore"><X /></button>
+              </span>
+            )}
             <button className="btn btn-ghost btn-sm" onClick={reset}><RotateCcw /> Clear</button>
             <button className="btn btn-primary" onClick={check} disabled={checking}>{checking ? <Loader2 className="spin" /> : <CheckCircle2 />} Check my work</button>
           </div>
