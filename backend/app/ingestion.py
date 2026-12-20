@@ -26,8 +26,8 @@ from .config import (
 from .db import get_setting, json_load, now_iso, set_setting
 
 MAX_SINGLE_UPLOAD = 1024 * 1024 * 1024  # 1 GB per individual upload request
-MAX_TEXT_CHARS = 240_000
-MAX_CHUNKS_PER_FILE = 160
+MAX_TEXT_CHARS = 1_200_000
+MAX_CHUNKS_PER_FILE = 750
 MAX_ZIP_DEPTH = 4
 MAX_ZIP_ENTRIES = 4000
 MAX_ZIP_ENTRY_SIZE = 300 * 1024 * 1024
@@ -44,6 +44,7 @@ class PackOutcome:
     duplicates: int = 0
     skipped: int = 0
     notes: list[str] = field(default_factory=list)
+    duplicate_files: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +54,7 @@ class PackOutcome:
             "duplicates": self.duplicates,
             "skipped": self.skipped,
             "notes": self.notes[:20],
+            "duplicate_files": self.duplicate_files[:50],
         }
 
 
@@ -408,12 +410,36 @@ def heuristic_classify(name: str, rel_path: str, ext: str, text: str) -> dict[st
     text_l = (text or "")[:5000].lower()
     full_l = f"{both_l} {name_l} {text_l}"
 
-    # Explicit other-unit coursework signals (not in scope — leave in Inbox)
+    # Explicit single-unit pins in filename/path (e.g. "Unit 3 Revision Guide.pdf")
+    name_has_u3 = bool(re.search(r"\b(?:unit\s*3|u3|31770h?)\b", both_l))
+    name_has_u4 = bool(re.search(r"\b(?:unit\s*4|u4|31771h?)\b", both_l))
+    single_unit_pinned = name_has_u3 ^ name_has_u4
+
+    # Full multi-unit textbooks & general IT/CS reference books -> Inbox (General, searchable by Tutor)
+    if not single_unit_pinned:
+        textbook_name = re.search(
+            r"\b(?:student\s*book|text\s*book|textbook|course\s*book|coursebook|complete\s+guide|handbook|all\s+units|specification|syllabus)\b",
+            both_l,
+        )
+        toc_window = (text or "")[:60_000].lower()
+        distinct_units = {int(n) for n in re.findall(r"\bunit\s+(\d{1,2})\b", toc_window) if 1 <= int(n) <= 23}
+        multi_unit_text = len(distinct_units) >= 3 and any(n not in (3, 4) for n in distinct_units)
+        if textbook_name or multi_unit_text:
+            return {
+                "unit_id": "inbox",
+                "assignment": "Textbooks & general reference",
+                "topic": "All units · General IT",
+                "doc_type": "Textbook / Reference",
+                "confidence": 0.92,
+                "sort_reason": "Full multi-unit textbook or general CS reference — stored in Inbox (General) so Atlas Tutor can search it across all units.",
+            }
+
+    # Explicit other-unit coursework signals (general / other units — keep in Inbox)
     if re.search(r"\bunit\s*(1|2|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23)\b", both_l) and not re.search(r"\bunit\s*[34]\b", both_l):
         return {
-            "unit_id": "inbox", "assignment": "", "topic": "Outside Units 3 & 4",
-            "doc_type": DOC_TYPE_BY_EXT.get(ext, ext.upper() or "File"), "confidence": 0.35,
-            "sort_reason": "Looks like another unit's coursework — parked in Inbox.",
+            "unit_id": "inbox", "assignment": "General IT & reference", "topic": "Other units · General IT",
+            "doc_type": DOC_TYPE_BY_EXT.get(ext, ext.upper() or "File"), "confidence": 0.72,
+            "sort_reason": "Covers another unit or general IT — stored in Inbox (General).",
         }
 
     def score(words: list[str]) -> tuple[float, list[str]]:
@@ -445,10 +471,10 @@ def heuristic_classify(name: str, rel_path: str, ext: str, text: str) -> dict[st
 
     if s3 == 0 and s4 == 0:
         return {
-            "unit_id": "inbox", "assignment": "", "topic": "",
+            "unit_id": "inbox", "assignment": "General IT & reference", "topic": "General IT",
             "doc_type": DOC_TYPE_BY_EXT.get(ext, (ext.upper() + " file") if ext else "File"),
             "confidence": 0.3,
-            "sort_reason": "No clear Unit 3 / Unit 4 signal — sorted into Inbox for you to confirm.",
+            "sort_reason": "No single-unit signal — stored in Inbox (General) where you can keep or re-file it.",
         }
 
     unit = "unit3" if s3 > s4 else "unit4" if s4 > s3 else ("unit3" if "unit 3" in both_l or "u3" in both_l or "31770" in both_l else "unit4")
@@ -559,6 +585,29 @@ def refresh_pack(conn: sqlite3.Connection, pack_id: str, status: str | None = No
     conn.execute("UPDATE source_packs SET file_count=?, status=COALESCE(?, status) WHERE id=?", (int(row["n"]), status, pack_id))
 
 
+def _find_existing_by_sha(conn: sqlite3.Connection, digest: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT id, pack_id, name, rel_path, ext, size, unit_id, assignment, sort_status, preview_type, stored_path FROM files WHERE sha256=? LIMIT 1",
+        (digest,),
+    ).fetchone()
+    if not row:
+        return None
+    if not row["stored_path"] or not stored_file_path(row["stored_path"]).exists():
+        return None
+    return {
+        "id": row["id"],
+        "pack_id": row["pack_id"],
+        "name": row["name"],
+        "rel_path": row["rel_path"],
+        "ext": row["ext"],
+        "size": row["size"],
+        "unit_id": row["unit_id"],
+        "assignment": row["assignment"],
+        "sort_status": row["sort_status"],
+        "preview_type": row["preview_type"],
+    }
+
+
 def _insert_file(
     conn: sqlite3.Connection,
     *,
@@ -571,13 +620,14 @@ def _insert_file(
     sort_status: str,
     meta_extra: dict[str, Any] | None = None,
     existing_hashes: set[str],
-) -> str | None:
+) -> tuple[str | None, dict[str, Any] | None]:
     sha = _sha(data)
     if sha in existing_hashes:
-        return None
-    existing = conn.execute("SELECT id, stored_path FROM files WHERE sha256=? LIMIT 1", (sha,)).fetchone()
-    if existing and existing["stored_path"] and stored_file_path(existing["stored_path"]).exists():
-        return None
+        return None, _find_existing_by_sha(conn, sha)
+    existing = _find_existing_by_sha(conn, sha)
+    if existing:
+        existing_hashes.add(sha)
+        return None, existing
 
     file_id = "f_" + uuid.uuid4().hex[:16]
     ext_clean = ext.lower().lstrip(".")
@@ -615,7 +665,7 @@ def _insert_file(
             (file_id, cls["unit_id"], f"{name} · part {idx + 1}" if len(chunks) > 1 else name, chunk),
         )
     existing_hashes.add(sha)
-    return file_id
+    return file_id, None
 
 
 def _clean_zip_member(member: str) -> str | None:
@@ -647,6 +697,7 @@ def ingest_bytes(
     archive_depth: int = 0,
     existing_hashes: set[str] | None = None,
     extracted_budget: dict[str, int] | None = None,
+    from_archive: tuple[str, str] | None = None,
 ) -> PackOutcome:
     if outcome is None:
         outcome = PackOutcome(pack_id=pack_id)
@@ -655,6 +706,10 @@ def ingest_bytes(
     if extracted_budget is None:
         extracted_budget = {"remaining": MAX_EXTRACTED_BYTES}
     ext = Path(name).suffix.lower().lstrip(".")
+    archive_meta: dict[str, Any] = {}
+    if from_archive:
+        archive_meta["from_archive_id"] = from_archive[0]
+        archive_meta["from_archive_name"] = from_archive[1]
 
     if ext == "zip":
         if archive_depth >= MAX_ZIP_DEPTH:
@@ -662,13 +717,16 @@ def ingest_bytes(
             outcome.notes.append(f"Skipped {name}: nested archives deeper than {MAX_ZIP_DEPTH} levels.")
             return outcome
         # Keep the original archive as a library record too
-        archive_id = _insert_file(
+        archive_id, existing_archive = _insert_file(
             conn, pack_id=pack_id, name=name, rel_path=rel_path, ext="zip", data=data,
             source_kind=source_kind, sort_status=sort_status,
-            meta_extra={"original_upload": True, "archive": True}, existing_hashes=existing_hashes,
+            meta_extra={"original_upload": archive_depth == 0, "extracted": archive_depth > 0, "archive": True, **archive_meta},
+            existing_hashes=existing_hashes,
         )
         if archive_id is None:
             outcome.duplicates += 1
+            if existing_archive:
+                outcome.duplicate_files.append({"name": name, "existing_id": existing_archive["id"], "existing_name": existing_archive["name"], "unit_id": existing_archive["unit_id"]})
         else:
             outcome.added.append(archive_id)
         try:
@@ -678,6 +736,8 @@ def ingest_bytes(
             outcome.notes.append(f"{name}: invalid ZIP archive — kept as a downloadable file.")
             return outcome
         prefix = posixpath.dirname(rel_path) if rel_path else ""
+        archive_entries: list[dict[str, Any]] = []
+        parent_ref = (archive_id, name) if archive_id else (existing_archive["id"], existing_archive["name"]) if existing_archive else from_archive
         with zf:
             infos = zf.infolist()
             if len(infos) > MAX_ZIP_ENTRIES:
@@ -688,46 +748,272 @@ def ingest_bytes(
                 clean = _clean_zip_member(info.filename)
                 if not clean:
                     continue
+                entry_name = posixpath.basename(clean)
+                entry_ext = Path(entry_name).suffix.lower().lstrip(".")
                 if info.flag_bits & 0x1:
                     outcome.skipped += 1
                     outcome.notes.append(f"{clean}: password-protected entry skipped.")
+                    archive_entries.append({"name": entry_name, "rel_path": clean, "ext": entry_ext, "size": info.file_size, "sha256": "", "status": "skipped", "file_id": None, "note": "Password-protected"})
                     continue
                 if info.file_size > MAX_ZIP_ENTRY_SIZE:
                     outcome.skipped += 1
                     outcome.notes.append(f"{clean}: larger than 300 MB entry limit — skipped.")
+                    archive_entries.append({"name": entry_name, "rel_path": clean, "ext": entry_ext, "size": info.file_size, "sha256": "", "status": "skipped", "file_id": None, "note": "Exceeds 300 MB limit"})
                     continue
                 if info.file_size > extracted_budget["remaining"]:
                     outcome.skipped += 1
                     outcome.notes.append(f"{clean}: extraction budget exceeded — skipped.")
+                    archive_entries.append({"name": entry_name, "rel_path": clean, "ext": entry_ext, "size": info.file_size, "sha256": "", "status": "skipped", "file_id": None, "note": "Extraction budget exceeded"})
                     continue
                 try:
                     entry_bytes = zf.read(info)
                 except Exception as exc:
                     outcome.skipped += 1
                     outcome.notes.append(f"{clean}: could not extract ({type(exc).__name__}).")
+                    archive_entries.append({"name": entry_name, "rel_path": clean, "ext": entry_ext, "size": info.file_size, "sha256": "", "status": "skipped", "file_id": None, "note": f"Extract error: {type(exc).__name__}"})
                     continue
                 extracted_budget["remaining"] -= len(entry_bytes)
-                entry_name = posixpath.basename(clean)
+                entry_sha = _sha(entry_bytes)
                 entry_rel = posixpath.join(prefix, clean) if prefix else clean
+                before_added = len(outcome.added)
+                before_dups = outcome.duplicates
+                if entry_ext != "zip" and (entry_sha in existing_hashes or _find_existing_by_sha(conn, entry_sha)):
+                    existing_entry = _find_existing_by_sha(conn, entry_sha)
+                    existing_hashes.add(entry_sha)
+                    outcome.duplicates += 1
+                    if existing_entry:
+                        outcome.duplicate_files.append({"name": entry_name, "existing_id": existing_entry["id"], "existing_name": existing_entry["name"], "unit_id": existing_entry["unit_id"]})
+                    archive_entries.append({
+                        "name": entry_name,
+                        "rel_path": clean,
+                        "ext": entry_ext,
+                        "size": len(entry_bytes),
+                        "sha256": entry_sha,
+                        "status": "duplicate",
+                        "file_id": existing_entry["id"] if existing_entry else None,
+                        "note": f"Already in Library as {existing_entry['name']}" if existing_entry and existing_entry["name"] != entry_name else "Already in Library",
+                    })
+                    continue
                 ingest_bytes(
                     conn, pack_id=pack_id, name=entry_name, rel_path=entry_rel, data=entry_bytes,
                     source_kind=source_kind, sort_status=sort_status, outcome=outcome,
                     archive_depth=archive_depth + 1, existing_hashes=existing_hashes,
-                    extracted_budget=extracted_budget,
+                    extracted_budget=extracted_budget, from_archive=parent_ref,
                 )
+                if len(outcome.added) > before_added:
+                    new_id = outcome.added[before_added]
+                    archive_entries.append({
+                        "name": entry_name, "rel_path": clean, "ext": entry_ext, "size": len(entry_bytes),
+                        "sha256": entry_sha, "status": "added", "file_id": new_id, "note": "",
+                    })
+                elif outcome.duplicates > before_dups:
+                    existing_entry = _find_existing_by_sha(conn, entry_sha)
+                    archive_entries.append({
+                        "name": entry_name, "rel_path": clean, "ext": entry_ext, "size": len(entry_bytes),
+                        "sha256": entry_sha, "status": "duplicate",
+                        "file_id": existing_entry["id"] if existing_entry else None,
+                        "note": "Already in Library",
+                    })
+                else:
+                    archive_entries.append({
+                        "name": entry_name, "rel_path": clean, "ext": entry_ext, "size": len(entry_bytes),
+                        "sha256": entry_sha, "status": "skipped", "file_id": None, "note": "Skipped",
+                    })
+        if archive_id:
+            row = conn.execute("SELECT meta FROM files WHERE id=?", (archive_id,)).fetchone()
+            merged_meta = json_load(row["meta"] if row else None, {})
+            merged_meta["archive_entries"] = archive_entries
+            conn.execute("UPDATE files SET meta=? WHERE id=?", (json.dumps(merged_meta, ensure_ascii=False), archive_id))
         return outcome
 
-    file_id = _insert_file(
+    file_id, existing_file = _insert_file(
         conn, pack_id=pack_id, name=name, rel_path=rel_path, ext=ext, data=data,
         source_kind=source_kind, sort_status=sort_status,
-        meta_extra={"original_upload": archive_depth == 0, "extracted": archive_depth > 0} if source_kind == "upload" else {"extracted": archive_depth > 0},
+        meta_extra=({
+            "original_upload": archive_depth == 0,
+            "extracted": archive_depth > 0,
+            **archive_meta,
+        } if source_kind == "upload" else {"extracted": archive_depth > 0, **archive_meta}),
         existing_hashes=existing_hashes,
     )
     if file_id is None:
         outcome.duplicates += 1
+        if existing_file:
+            outcome.duplicate_files.append({"name": name, "existing_id": existing_file["id"], "existing_name": existing_file["name"], "unit_id": existing_file["unit_id"]})
     else:
         outcome.added.append(file_id)
     return outcome
+
+
+def _hydrate_archive_entry(conn: sqlite3.Connection, raw: dict[str, Any]) -> dict[str, Any]:
+    file_row = None
+    fid = raw.get("file_id")
+    if fid:
+        file_row = conn.execute(
+            "SELECT id, name, ext, size, unit_id, assignment, sort_status, preview_type FROM files WHERE id=?",
+            (fid,),
+        ).fetchone()
+    if not file_row and raw.get("sha256"):
+        file_row = conn.execute(
+            "SELECT id, name, ext, size, unit_id, assignment, sort_status, preview_type FROM files WHERE sha256=? LIMIT 1",
+            (raw["sha256"],),
+        ).fetchone()
+    status = raw.get("status") or "added"
+    if file_row:
+        if status == "added":
+            display_status = "in_library"
+        elif status == "duplicate":
+            display_status = "duplicate"
+        else:
+            display_status = "in_library"
+    else:
+        display_status = "skipped" if status == "skipped" else "missing"
+    return {
+        "name": raw.get("name") or (file_row["name"] if file_row else ""),
+        "rel_path": raw.get("rel_path") or raw.get("name") or "",
+        "ext": raw.get("ext") or (file_row["ext"] if file_row else Path(raw.get("name") or "").suffix.lower().lstrip(".")),
+        "size": int(raw.get("size") or (file_row["size"] if file_row else 0)),
+        "status": display_status,
+        "file_id": file_row["id"] if file_row else None,
+        "unit_id": file_row["unit_id"] if file_row else None,
+        "assignment": file_row["assignment"] if file_row else None,
+        "sort_status": file_row["sort_status"] if file_row else None,
+        "preview_type": file_row["preview_type"] if file_row else None,
+        "note": raw.get("note") or ("Removed from Library" if display_status == "missing" else ""),
+    }
+
+
+def _inspect_zip_bytes(
+    conn: sqlite3.Connection,
+    data: bytes,
+    pack_id: str | None,
+    *,
+    prefix: str = "",
+    depth: int = 0,
+    limit: int = 400,
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    if depth >= 3 or len(entries) >= limit:
+        return entries
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except Exception:
+        return entries
+    with zf:
+        for info in zf.infolist():
+            if len(entries) >= limit:
+                break
+            clean = _clean_zip_member(info.filename)
+            if not clean:
+                continue
+            entry_name = posixpath.basename(clean)
+            entry_ext = Path(entry_name).suffix.lower().lstrip(".")
+            display_path = posixpath.join(prefix, clean) if prefix else clean
+            if info.flag_bits & 0x1:
+                entries.append({
+                    "name": entry_name, "rel_path": display_path, "ext": entry_ext, "size": info.file_size,
+                    "status": "skipped", "file_id": None, "unit_id": None, "assignment": None,
+                    "sort_status": None, "preview_type": None, "note": "Password-protected",
+                })
+                continue
+            if info.file_size > 120 * 1024 * 1024:
+                entries.append({
+                    "name": entry_name, "rel_path": display_path, "ext": entry_ext, "size": info.file_size,
+                    "status": "missing", "file_id": None, "unit_id": None, "assignment": None,
+                    "sort_status": None, "preview_type": None, "note": "Too large to inspect inline",
+                })
+                continue
+            try:
+                member_bytes = zf.read(info)
+            except Exception:
+                entries.append({
+                    "name": entry_name, "rel_path": display_path, "ext": entry_ext, "size": info.file_size,
+                    "status": "skipped", "file_id": None, "unit_id": None, "assignment": None,
+                    "sort_status": None, "preview_type": None, "note": "Could not read entry",
+                })
+                continue
+            digest = _sha(member_bytes)
+            file_row = conn.execute(
+                "SELECT id, pack_id, name, ext, size, unit_id, assignment, sort_status, preview_type FROM files WHERE sha256=? LIMIT 1",
+                (digest,),
+            ).fetchone()
+            if not file_row and pack_id:
+                file_row = conn.execute(
+                    "SELECT id, pack_id, name, ext, size, unit_id, assignment, sort_status, preview_type FROM files WHERE pack_id=? AND name=? AND ext!='zip' LIMIT 1",
+                    (pack_id, entry_name),
+                ).fetchone()
+            if file_row:
+                is_dup = bool(pack_id and file_row["pack_id"] != pack_id)
+                entries.append({
+                    "name": entry_name, "rel_path": display_path, "ext": entry_ext or file_row["ext"],
+                    "size": len(member_bytes), "status": "duplicate" if is_dup else "in_library",
+                    "file_id": file_row["id"], "unit_id": file_row["unit_id"], "assignment": file_row["assignment"],
+                    "sort_status": file_row["sort_status"], "preview_type": file_row["preview_type"],
+                    "note": f"Already in Library ({file_row['name']})" if is_dup and file_row["name"] != entry_name else ("Already in another pack" if is_dup else ""),
+                })
+            else:
+                entries.append({
+                    "name": entry_name, "rel_path": display_path, "ext": entry_ext, "size": len(member_bytes),
+                    "status": "missing", "file_id": None, "unit_id": None, "assignment": None,
+                    "sort_status": None, "preview_type": None, "note": "Not currently indexed in Library",
+                })
+            if entry_ext == "zip" and depth < 2 and len(member_bytes) <= 20 * 1024 * 1024:
+                entries.extend(_inspect_zip_bytes(conn, member_bytes, pack_id, prefix=display_path, depth=depth + 1, limit=limit - len(entries)))
+    return entries
+
+
+def list_archive_contents(conn: sqlite3.Connection, file_row: sqlite3.Row) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Return (entries, summary) for a ZIP archive using recorded manifest or live disk inspection."""
+    meta = json_load(file_row["meta"], {})
+    recorded = meta.get("archive_entries")
+    if isinstance(recorded, list) and len(recorded) > 0:
+        entries = [_hydrate_archive_entry(conn, e) for e in recorded if isinstance(e, dict)]
+    else:
+        entries = []
+        stored = file_row["stored_path"]
+        if stored:
+            path = stored_file_path(stored)
+            if path.exists():
+                try:
+                    entries = _inspect_zip_bytes(conn, path.read_bytes(), file_row["pack_id"])
+                except Exception:
+                    entries = []
+    summary = {
+        "total": len(entries),
+        "in_library": sum(1 for e in entries if e["status"] == "in_library"),
+        "duplicates": sum(1 for e in entries if e["status"] == "duplicate"),
+        "skipped": sum(1 for e in entries if e["status"] in ("skipped", "missing")),
+    }
+    return entries, summary
+
+
+def reindex_file(conn: sqlite3.Connection, file_id: str) -> dict[str, Any]:
+    """Re-extract text and chunks for an existing file using current extraction limits."""
+    row = conn.execute("SELECT id, name, ext, unit_id, stored_path, meta FROM files WHERE id=?", (file_id,)).fetchone()
+    if not row or not row["stored_path"]:
+        raise FileNotFoundError("File not found")
+    path = stored_file_path(row["stored_path"])
+    if not path.exists():
+        raise FileNotFoundError("Stored file is missing")
+    ext_clean = (row["ext"] or "").lower().lstrip(".")
+    text, preview_type, parsed_meta = parse_file(path, ext_clean)
+    old_meta = json_load(row["meta"], {})
+    # Preserve archive/upload provenance keys while refreshing parser metadata
+    for k in ("original_upload", "extracted", "archive", "archive_entries", "from_archive_id", "from_archive_name"):
+        if k in old_meta:
+            parsed_meta[k] = old_meta[k]
+    conn.execute(
+        "UPDATE files SET text_content=?, preview_type=?, meta=? WHERE id=?",
+        (text, preview_type, json.dumps(parsed_meta, ensure_ascii=False), file_id),
+    )
+    conn.execute("DELETE FROM chunks WHERE file_id=?", (file_id,))
+    chunks = chunk_text(text)
+    for idx, chunk in enumerate(chunks):
+        conn.execute(
+            "INSERT INTO chunks(file_id, unit_id, heading, content) VALUES(?,?,?,?)",
+            (file_id, row["unit_id"], f"{row['name']} · part {idx + 1}" if len(chunks) > 1 else row["name"], chunk),
+        )
+    return {"file_id": file_id, "text_length": len(text), "chunk_count": len(chunks), "truncated": bool(parsed_meta.get("truncated"))}
 
 
 def ingest_uploaded_file(

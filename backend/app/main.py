@@ -53,7 +53,9 @@ from .ingestion import (
     heuristic_classify,
     ingest_uploaded_file,
     library_bytes,
+    list_archive_contents,
     refresh_pack,
+    reindex_file,
     scan_inbox,
     stored_file_path,
     uploaded_original_bytes,
@@ -760,13 +762,60 @@ def library_overview() -> dict[str, Any]:
         unit_counts = {r["unit_id"]: {"count": r["n"], "pending": r["p"]} for r in conn.execute(
             "SELECT unit_id, COUNT(*) AS n, SUM(CASE WHEN sort_status='pending' THEN 1 ELSE 0 END) AS p FROM files GROUP BY unit_id"
         ).fetchall()}
+        total_files = sum(v["count"] for v in unit_counts.values())
+        pending_total = sum(v["pending"] for v in unit_counts.values())
         return {
             "packs": packs,
             "unit_counts": unit_counts,
+            "total_files": total_files,
+            "pending_total": pending_total,
             "storage": _storage_info(conn),
             "ai": ai.ai_info(),
             "inbox_path": str(MATERIALS_DIR),
         }
+
+
+@app.post("/api/library/check-hashes")
+def check_library_hashes(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    items = body.get("files")
+    if not isinstance(items, list):
+        raise HTTPException(400, "files list required")
+    candidates: list[tuple[str, str]] = []
+    for item in items[:500]:
+        if not isinstance(item, dict):
+            continue
+        digest = str(item.get("sha256") or "").strip().lower()
+        name = str(item.get("name") or "").strip()[:300]
+        if len(digest) == 64 and all(ch in "0123456789abcdef" for ch in digest):
+            candidates.append((name, digest))
+    if not candidates:
+        return {"duplicates": []}
+    unique_hashes = list({d for _, d in candidates})
+    placeholders = ",".join("?" for _ in unique_hashes)
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT id, pack_id, name, ext, size, unit_id, assignment, sort_status, sha256, stored_path FROM files WHERE sha256 IN ({placeholders})",
+            unique_hashes,
+        ).fetchall()
+    by_hash: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        if r["stored_path"] and stored_file_path(r["stored_path"]).exists():
+            by_hash[r["sha256"]] = {
+                "id": r["id"],
+                "pack_id": r["pack_id"],
+                "name": r["name"],
+                "ext": r["ext"],
+                "size": r["size"],
+                "unit_id": r["unit_id"],
+                "assignment": r["assignment"],
+                "sort_status": r["sort_status"],
+            }
+    dups = [
+        {"name": name, "sha256": digest, "existing": by_hash[digest]}
+        for name, digest in candidates
+        if digest in by_hash
+    ]
+    return {"duplicates": dups}
 
 
 @app.get("/api/library/packs")
@@ -814,6 +863,10 @@ async def upload_pack_file(pack_id: str, file: UploadFile = File(...), rel_path:
                 outcome = ingest_uploaded_file(conn, pack_id, tmp_path, filename, rel_path=rel_path or filename)
             except StorageLimitError as exc:
                 raise HTTPException(413, str(exc))
+            conn.execute(
+                "UPDATE source_packs SET duplicate_count = COALESCE(duplicate_count, 0) + ?, skipped_count = COALESCE(skipped_count, 0) + ? WHERE id=?",
+                (outcome.duplicates, outcome.skipped, pack_id),
+            )
             files = []
             if outcome.added:
                 placeholders = ",".join("?" for _ in outcome.added)
@@ -845,14 +898,26 @@ def finalize_pack(pack_id: str) -> dict[str, Any]:
                         (dominant, f"Inherited {('Unit 3' if dominant == 'unit3' else 'Unit 4')} from the extracted files inside this archive.", o["id"]),
                     )
                     conn.execute("UPDATE chunks SET unit_id=? WHERE file_id=?", (dominant, o["id"]))
-        pending_ids = [r["id"] for r in conn.execute("SELECT id FROM files WHERE pack_id=? AND sort_status IN ('pending','inbox') ORDER BY created_at ASC, rowid ASC", (pack_id,)).fetchall()]
+        pending_ids = [
+            r["id"]
+            for r in conn.execute(
+                "SELECT id FROM files WHERE pack_id=? AND (sort_status='pending' OR (sort_status='inbox' AND COALESCE(confidence, 0) < 0.8)) ORDER BY created_at ASC, rowid ASC",
+                (pack_id,),
+            ).fetchall()
+        ]
         ai_updated = 0
         if pending_ids:
             ai_updated = ai.classify_files_ai(conn, pending_ids, max_files=40)
         refresh_pack(conn, pack_id, status="ready")
+        row = conn.execute("SELECT * FROM source_packs WHERE id=?", (pack_id,)).fetchone()
+        if int(row["file_count"] or 0) == 0:
+            dup_count = int(row["duplicate_count"] or 0)
+            skip_count = int(row["skipped_count"] or 0)
+            conn.execute("DELETE FROM source_packs WHERE id=?", (pack_id,))
+            return {"pack": None, "removed_empty_pack": True, "duplicates": dup_count, "skipped": skip_count, "ai_updated": 0}
         conn.execute("UPDATE source_packs SET note=? WHERE id=?", (f"Atlas AI refined {ai_updated} suggestion(s)." if ai_updated else ("Sorted with smart rules — confirm or edit each suggestion." if pending_ids else None), pack_id))
         row = conn.execute("SELECT * FROM source_packs WHERE id=?", (pack_id,)).fetchone()
-        return {"pack": _pack_dict(row), "ai_updated": ai_updated}
+        return {"pack": _pack_dict(row), "removed_empty_pack": False, "ai_updated": ai_updated}
 
 
 @app.get("/api/library/files")
@@ -905,7 +970,37 @@ def get_file(file_id: str) -> dict[str, Any]:
         d["chunk_count"] = conn.execute("SELECT COUNT(*) AS n FROM chunks WHERE file_id=?", (file_id,)).fetchone()["n"]
         pack = conn.execute("SELECT * FROM source_packs WHERE id=?", (d.get("pack_id"),)).fetchone()
         d["pack"] = _pack_dict(pack) if pack else None
+        if (d.get("ext") or "").lower() == "zip" or d.get("preview_type") == "archive":
+            entries, summary = list_archive_contents(conn, row)
+            d["archive_files"] = entries
+            d["archive_summary"] = summary
+        else:
+            from_id = d["meta"].get("from_archive_id")
+            from_name = d["meta"].get("from_archive_name")
+            if from_id:
+                parent = conn.execute("SELECT id, name FROM files WHERE id=?", (from_id,)).fetchone()
+                if parent:
+                    d["parent_archive"] = {"id": parent["id"], "name": parent["name"]}
+                elif from_name:
+                    d["parent_archive"] = {"id": None, "name": from_name}
+            elif d.get("pack_id"):
+                parent = conn.execute(
+                    "SELECT id, name FROM files WHERE pack_id=? AND ext='zip' ORDER BY created_at ASC LIMIT 1",
+                    (d["pack_id"],),
+                ).fetchone()
+                if parent:
+                    d["parent_archive"] = {"id": parent["id"], "name": parent["name"]}
         return {"file": d}
+
+
+@app.post("/api/library/files/{file_id}/reindex")
+def reindex_library_file(file_id: str) -> dict[str, Any]:
+    with get_db() as conn:
+        try:
+            res = reindex_file(conn, file_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        return res
 
 
 @app.get("/api/library/files/{file_id}/download")
@@ -941,8 +1036,10 @@ def update_file(file_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any
         unit_id = body.get("unit_id", row["unit_id"])
         if unit_id not in ("unit3", "unit4", "inbox"):
             raise HTTPException(400, "unit_id must be unit3, unit4 or inbox")
-        assignment = str(body.get("assignment", row["assignment"]) or "")[:140]
-        topic = str(body.get("topic", row["topic"]) or "")[:140]
+        changed = unit_id != row["unit_id"]
+        fallback = f"Unit {unit_id[-1]} materials" if unit_id != "inbox" else "General IT & reference"
+        assignment = str(body.get("assignment", fallback if changed else row["assignment"]) or "")[:140]
+        topic = str(body.get("topic", ("General IT" if unit_id == "inbox" else "") if changed else row["topic"]) or "")[:140]
         doc_type = str(body.get("doc_type", row["doc_type"]) or "")[:80]
         sort_status = body.get("sort_status", row["sort_status"])
         if sort_status not in ("pending", "confirmed", "inbox"):

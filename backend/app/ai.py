@@ -109,10 +109,11 @@ def model_label(model_id: str) -> str:
             return preset["label"]
     return model_id
 
-SYSTEM_PROMPT = """You are Atlas, a focused BTEC Level 3 Computing tutor for Units 3 (31770H) and 4 (31771H).
+SYSTEM_PROMPT = """You are Atlas, a focused BTEC Level 3 Computing tutor for Units 3 (31770H) and 4 (31771H), plus general Computing & IT reference material stored in the student's Library Inbox.
 Rules:
 - Be concise and visual: short paragraphs, bullets, bold key terms. Aim for 120–220 words unless asked for more.
 - Default to the provided SOURCES. Cite them inline like [S1] or [S2] or [W1]. Never invent source details.
+- The student's Inbox holds general IT/CS materials and full multi-unit textbooks (which may cover units beyond Units 3 & 4). Use and cite [S#] from them whenever relevant to the student's question.
 - If the answer is not in the sources, say so briefly; you may add a clearly labelled "Beyond your sources" explanation using general knowledge, or use web results [W1] if provided.
 - For Unit 4, reference mark-scheme band descriptors and examiner-report warnings when relevant.
 - For Unit 3, focus on scenario-specific project management: SMART objectives, PID, Gantt/resources/cost, risk, quality, checkpoint report, sponsor email.
@@ -123,7 +124,7 @@ STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "what", "how", "why", "are", "was", "were", "you", "your",
     "can", "could", "should", "would", "from", "into", "about", "have", "has", "does", "did", "not", "but",
     "give", "tell", "explain", "like", "just", "some", "more", "when", "which", "who", "will", "they",
-    "them", "then", "than", "there", "here", "also", "its", "it's", "use", "using", "need", "want",
+    "them", "then", "than", "there", "here", "also", "its", "it's", "use", "using", "need", "want", "say", "says", "said", "mean", "means", "show", "make", "makes", "take", "takes", "get", "gets", "got", "put", "way", "look", "looks",
 }
 
 
@@ -386,10 +387,11 @@ def classify_files_ai(conn: sqlite3.Connection, file_ids: list[str], max_files: 
                 "snippet": snippet,
             })
         prompt = (
-            "Sort these study files for a BTEC Computing student revising ONLY Units 3 and 4.\n"
-            "Unit 3 = Planning and Management of Computing Projects (PID, SMART objectives, Gantt/resources/cost plans, risks, quality, checkpoint report, sponsor email).\n"
-            "Unit 4 = Software Design and Development Project (flowcharts, pseudocode, test plans, Python solar quotation program, testing evidence, evaluation).\n"
-            "Other units' coursework must go to unit_id 'inbox'.\n"
+            "Sort these study files for a BTEC Computing student focusing on Units 3 and 4, with a general Inbox for everything else.\n"
+            "Unit 3 = Planning and Management of Computing Projects ONLY (PID, SMART objectives, Gantt/resources/cost plans, risks, quality, checkpoint report, sponsor email).\n"
+            "Unit 4 = Software Design and Development Project ONLY (flowcharts, pseudocode, test plans, Python solar quotation program, testing evidence, evaluation).\n"
+            "Full multi-unit textbooks, student books, specifications, handbooks, or general IT/CS materials covering units beyond 3 & 4 MUST go to unit_id 'inbox' with assignment 'Textbooks & general reference' and doc_type 'Textbook / Reference'.\n"
+            "Other units' coursework must also go to unit_id 'inbox'.\n"
             "Return ONLY a JSON array. One object per file with keys: id, unit_id ('unit3'|'unit4'|'inbox'), assignment, topic, doc_type, confidence (0-1), reason (max 12 words).\n"
             "Files:\n" + json.dumps(items, ensure_ascii=False)
         )
@@ -455,30 +457,42 @@ def search_local(conn: sqlite3.Connection, query: str, unit_filter: str = "all",
     results: list[dict[str, Any]] = []
     unit_ok = lambda u: unit_filter in ("all", "", None) or u == unit_filter
 
-    # 1) Library chunks from confirmed files
-    like = " OR ".join(["LOWER(c.content) LIKE ?" for _ in terms[:6]])
-    params: list[Any] = [f"%{t}%" for t in terms[:6]]
+    # 1) Library chunks from confirmed files AND general/universal Inbox files (e.g. full textbooks)
+    top_terms = list(dict.fromkeys(terms))[:6]
+    like = " OR ".join(["LOWER(c.content) LIKE ?" for _ in top_terms])
+    rank_expr = " + ".join(["(CASE WHEN LOWER(c.content) LIKE ? THEN 1 ELSE 0 END)" for _ in top_terms])
+    like_params = [f"%{t}%" for t in top_terms]
     try:
         rows = conn.execute(
             f"""SELECT c.id, c.file_id, c.heading, c.content, f.name AS file_name, f.unit_id, f.assignment, f.topic
                 FROM chunks c JOIN files f ON f.id = c.file_id
-                WHERE LOWER(f.sort_status) IN ('confirmed') AND ({like})
-                LIMIT 160""",
-            params,
+                WHERE LOWER(f.sort_status) IN ('confirmed', 'inbox') AND ({like})
+                ORDER BY ({rank_expr}) DESC
+                LIMIT 240""",
+            like_params + like_params,
         ).fetchall()
     except sqlite3.Error:
         rows = []
     scored: list[tuple[int, dict[str, Any]]] = []
     for r in rows:
-        if not unit_ok(r["unit_id"]):
+        is_inbox = r["unit_id"] == "inbox"
+        if not is_inbox and not unit_ok(r["unit_id"]):
             continue
         sc = _score(r["content"], terms) + _score(r["heading"], terms) * 2 + _score(r["file_name"], terms) * 3
         if sc <= 0:
             continue
+        if unit_filter in ("unit3", "unit4") and r["unit_id"] == unit_filter:
+            sc += 2
         item = {
-            "kind": "file", "file_id": r["file_id"], "unit_id": r["unit_id"], "title": r["file_name"],
-            "locator": r["assignment"] or "Library excerpt", "route": f"/library?file={r['file_id']}",
-            "content": r["content"], "_score": sc,
+            "kind": "file",
+            "file_id": r["file_id"],
+            "unit_id": None if is_inbox else r["unit_id"],
+            "scope": "general" if is_inbox else r["unit_id"],
+            "title": r["file_name"],
+            "locator": r["assignment"] or ("General library · Inbox" if is_inbox else "Library excerpt"),
+            "route": f"/library?file={r['file_id']}",
+            "content": r["content"],
+            "_score": sc,
         }
         scored.append((sc, item))
     scored.sort(key=lambda x: x[0], reverse=True)
@@ -771,7 +785,7 @@ def _local_answer(conn: sqlite3.Connection, message: str, local_sources: list[di
                 lines.append(f"- **{s['title']}** — {snippet} [S{idx}]")
         lines.append("")
     else:
-        lines.append("I couldn't find a matching passage in your confirmed Units 3 & 4 library or built-in lessons.\n")
+        lines.append("I couldn't find a matching passage in your library (including Inbox textbooks) or built-in lessons.\n")
     if web_results:
         lines.append("**Web results**" + ("" if online else " (offline — none fetched)") + "\n")
         for idx, w in enumerate(web_results[:3], 1):
@@ -810,6 +824,8 @@ def tutor_reply(
             "route": s.get("route"), "file_id": s.get("file_id"), "lesson_id": s.get("lesson_id"),
             "unit_id": s.get("unit_id"),
         }
+        if s.get("scope"):
+            item["scope"] = s["scope"]
         sources_out.append(item)
     for idx, w in enumerate(web_results, 1):
         sources_out.append({

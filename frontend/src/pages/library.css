@@ -1,0 +1,992 @@
+/* ==========================================================================
+   Atlas Library — macOS Finder-inspired split browser
+   Scoped in library.css to avoid touching shared styles.css / pages.css.
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --lib-u4: #0071e3;
+  --lib-u4-soft: rgba(0, 113, 227, 0.11);
+  --lib-u4-text: #0058b5;
+  --lib-u3: #6e5ce6;
+  --lib-u3-soft: rgba(110, 92, 230, 0.12);
+  --lib-u3-text: #523ec7;
+  --lib-inbox: #0f766e;
+  --lib-inbox-soft: rgba(15, 118, 110, 0.11);
+  --lib-inbox-text: #0b5d57;
+  --lib-pending: #b45309;
+  --lib-pending-soft: rgba(217, 119, 6, 0.13);
+  --lib-pending-text: #92400e;
+  --lib-zip: #475569;
+  --lib-zip-soft: rgba(71, 85, 105, 0.12);
+  --lib-sidebar-bg: rgba(242, 242, 247, 0.86);
+  --lib-row-alt: rgba(20, 20, 35, 0.024);
+  --lib-row-hover: rgba(0, 113, 227, 0.06);
+  --lib-active-row: rgba(0, 113, 227, 0.12);
+}
+
+[data-theme="dark"] {
+  --lib-u4: #2997ff;
+  --lib-u4-soft: rgba(41, 151, 255, 0.16);
+  --lib-u4-text: #7cc0ff;
+  --lib-u3: #9d8cff;
+  --lib-u3-soft: rgba(157, 140, 255, 0.16);
+  --lib-u3-text: #c2b8ff;
+  --lib-inbox: #2dd4bf;
+  --lib-inbox-soft: rgba(45, 212, 191, 0.15);
+  --lib-inbox-text: #67e8d8;
+  --lib-pending: #ffb340;
+  --lib-pending-soft: rgba(255, 179, 64, 0.16);
+  --lib-pending-text: #ffc973;
+  --lib-zip: #94a3b8;
+  --lib-zip-soft: rgba(148, 163, 184, 0.16);
+  --lib-sidebar-bg: rgba(24, 24, 29, 0.9);
+  --lib-row-alt: rgba(255, 255, 255, 0.025);
+  --lib-row-hover: rgba(41, 151, 255, 0.1);
+  --lib-active-row: rgba(41, 151, 255, 0.18);
+}
+
+/* Header row above Finder shell */
+.finder-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.finder-page-head h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.finder-page-head p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.finder-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Two-pane macOS Finder window */
+.finder-shell {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  border-radius: 18px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  min-height: 600px;
+}
+
+/* Left Finder Source Sidebar */
+.finder-sidebar {
+  background: var(--lib-sidebar-bg);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-right: 1px solid var(--border);
+  padding: 14px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.finder-side-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.finder-side-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  cursor: pointer;
+  border-radius: 6px;
+}
+button.finder-side-label:hover {
+  color: var(--text-2);
+}
+
+.finder-loc-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 7px 9px;
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+  min-width: 0;
+}
+.finder-loc-btn:hover {
+  background: var(--border);
+}
+.finder-loc-btn.active {
+  background: var(--lib-active-row);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.finder-loc-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.finder-loc-icon svg {
+  width: 14px;
+  height: 14px;
+}
+.finder-loc-icon.blue { background: var(--lib-u4-soft); color: var(--lib-u4-text); }
+.finder-loc-icon.purple { background: var(--lib-u3-soft); color: var(--lib-u3-text); }
+.finder-loc-icon.teal { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
+.finder-loc-icon.orange { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
+.finder-loc-icon.slate { background: var(--lib-zip-soft); color: var(--lib-zip); }
+
+.finder-loc-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.finder-loc-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.finder-loc-sub {
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.finder-loc-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: transparent;
+  flex-shrink: 0;
+}
+.finder-loc-count.pending-pill {
+  background: var(--lib-pending-soft);
+  color: var(--lib-pending-text);
+}
+
+.finder-packs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 260px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.finder-pack-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 9px;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s var(--ease), color 0.14s var(--ease);
+  min-width: 0;
+}
+.finder-pack-btn:hover {
+  background: var(--border);
+  color: var(--text);
+}
+.finder-pack-btn.active {
+  background: var(--lib-active-row);
+  color: var(--text);
+  font-weight: 600;
+}
+.finder-pack-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+.finder-pack-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Storage widget at bottom of sidebar */
+.finder-storage-card {
+  margin-top: auto;
+  padding: 10px 10px 8px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.finder-storage-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.finder-storage-top span {
+  color: var(--text-3);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.finder-storage-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.finder-drop-hint {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Main Finder Browser Pane */
+.finder-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+}
+
+.finder-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.finder-toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.finder-toolbar-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.finder-toolbar-badge svg { width: 17px; height: 17px; }
+.finder-toolbar-badge.blue { background: var(--lib-u4-soft); color: var(--lib-u4-text); }
+.finder-toolbar-badge.purple { background: var(--lib-u3-soft); color: var(--lib-u3-text); }
+.finder-toolbar-badge.teal { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
+.finder-toolbar-badge.orange { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
+.finder-toolbar-badge.slate { background: var(--lib-zip-soft); color: var(--lib-zip); }
+
+.finder-toolbar-title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finder-toolbar-title p {
+  margin: 1px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.finder-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.finder-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  width: 220px;
+  max-width: 100%;
+  transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease), background-color 0.14s var(--ease);
+}
+.finder-search:focus-within {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.finder-search svg { width: 14px; height: 14px; color: var(--text-3); flex-shrink: 0; }
+.finder-search input {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+}
+.finder-search .icon-btn { width: 22px; height: 22px; }
+
+/* View switcher (Folders / List) */
+.finder-view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.finder-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease), color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+.finder-view-switch button svg { width: 13px; height: 13px; }
+.finder-view-switch button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Color-coded quick filter chips (especially helpful on compact screens & visual scanning) */
+.finder-mobile-rails {
+  display: none;
+  padding: 10px 12px 0;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.finder-rail-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.finder-rail-row::-webkit-scrollbar { display: none; }
+.finder-rail-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.finder-rail-pill .loc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--text-3);
+}
+.finder-rail-pill.blue .loc-dot { background: var(--lib-u4); }
+.finder-rail-pill.purple .loc-dot { background: var(--lib-u3); }
+.finder-rail-pill.teal .loc-dot { background: var(--lib-inbox); }
+.finder-rail-pill.orange .loc-dot { background: var(--lib-pending); }
+.finder-rail-pill.active {
+  border-color: transparent;
+  color: var(--text);
+  background: var(--lib-active-row);
+}
+.finder-rail-pill.blue.active { background: var(--lib-u4-soft); color: var(--lib-u4-text); }
+.finder-rail-pill.purple.active { background: var(--lib-u3-soft); color: var(--lib-u3-text); }
+.finder-rail-pill.teal.active { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
+.finder-rail-pill.orange.active { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
+
+/* Context banners inside main browser */
+.finder-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.finder-banner.pending {
+  background: var(--lib-pending-soft);
+  color: var(--lib-pending-text);
+}
+.finder-banner.inbox {
+  background: var(--lib-inbox-soft);
+  color: var(--lib-inbox-text);
+}
+.finder-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.finder-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.finder-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.finder-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 9px;
+  border-radius: 99px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-weight: 600;
+}
+.finder-filter-chip button {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 99px;
+  border: none;
+  background: var(--surface-3);
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 0;
+}
+.finder-filter-chip button:hover {
+  background: var(--border-strong);
+  color: var(--text);
+}
+
+/* Browser scroll area */
+.finder-content {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+}
+
+/* Folded/disclosure folder groups */
+.finder-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 9px 16px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease);
+}
+.finder-folder-head:hover {
+  background: var(--surface-3);
+}
+.finder-folder-head strong {
+  color: var(--text);
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finder-folder-chevron {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+  flex-shrink: 0;
+  transition: transform 0.16s var(--ease);
+}
+.finder-folder-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  flex-shrink: 0;
+  background: var(--text-3);
+}
+.finder-folder-dot.blue { background: var(--lib-u4); }
+.finder-folder-dot.purple { background: var(--lib-u3); }
+.finder-folder-dot.teal { background: var(--lib-inbox); }
+.finder-folder-unit {
+  font-weight: 650;
+  flex-shrink: 0;
+}
+.finder-folder-unit.blue { color: var(--lib-u4-text); }
+.finder-folder-unit.purple { color: var(--lib-u3-text); }
+.finder-folder-unit.teal { color: var(--lib-inbox-text); }
+.finder-folder-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 1px 7px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.finder-folders-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.finder-text-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.finder-text-btn:hover { background: var(--accent-soft); }
+
+/* Semantic location pills used across Folders, List & Quick Look */
+.loc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.loc-pill .loc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: currentColor;
+}
+.loc-pill.blue { background: var(--lib-u4-soft); color: var(--lib-u4-text); }
+.loc-pill.purple { background: var(--lib-u3-soft); color: var(--lib-u3-text); }
+.loc-pill.teal { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
+.loc-pill.orange { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
+.loc-pill.slate { background: var(--lib-zip-soft); color: var(--lib-zip); }
+
+/* Finder List View (macOS column table) */
+.finder-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.finder-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  table-layout: fixed;
+}
+.finder-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-3);
+  white-space: nowrap;
+  user-select: none;
+}
+.finder-table th:nth-child(1) { width: 38%; }
+.finder-table th:nth-child(2) { width: 17%; }
+.finder-table th:nth-child(3) { width: 14%; }
+.finder-table th:nth-child(4) { width: 9%; }
+.finder-table th:nth-child(5) { width: 9%; }
+.finder-table th:nth-child(6) { width: 13%; text-align: right; }
+.finder-table th button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+.finder-table th button:hover { color: var(--text); }
+.finder-table tbody tr {
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease);
+}
+.finder-table tbody tr:nth-child(even) {
+  background: var(--lib-row-alt);
+}
+.finder-table tbody tr:hover {
+  background: var(--lib-row-hover);
+}
+.finder-table tbody tr.pending {
+  background: var(--lib-pending-soft);
+}
+.finder-table td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.finder-table-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  width: 100%;
+}
+.finder-table-name-text {
+  min-width: 0;
+  flex: 1;
+}
+.finder-table-name-text strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finder-table-name-text span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finder-table-num {
+  white-space: nowrap;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.finder-table-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* Bottom macOS Path Bar */
+.finder-pathbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-2);
+  flex-wrap: wrap;
+}
+.finder-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.finder-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.finder-crumb-btn:hover { background: var(--border); color: var(--text); }
+.finder-crumb-btn.current { color: var(--text); font-weight: 650; }
+.finder-status-stats {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ZIP Archive Explorer inside Quick Look modal */
+.zip-explorer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.zip-explorer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.zip-explorer-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.zip-explorer-title h4 {
+  margin: 0 0 3px;
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.zip-summary-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.zip-entries-list {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.zip-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  transition: background-color 0.12s var(--ease);
+}
+.zip-entry-row:last-child { border-bottom: none; }
+button.zip-entry-row { cursor: pointer; }
+button.zip-entry-row:hover { background: var(--lib-row-hover); }
+.zip-entry-info {
+  flex: 1;
+  min-width: 0;
+}
+.zip-entry-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zip-entry-meta {
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.zip-entry-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.preview-archive-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+.preview-archive-back:hover { background: var(--surface-3); }
+
+/* Re-index strip in preview */
+.preview-index-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-2);
+  flex-wrap: wrap;
+}
+
+/* Override file-row subtle inbox tint to teal (general reference, not a warning) */
+.finder-page .file-row.inbox {
+  background: linear-gradient(90deg, rgba(15, 118, 110, 0.045), transparent 55%);
+}
+[data-theme="dark"] .finder-page .file-row.inbox {
+  background: linear-gradient(90deg, rgba(45, 212, 191, 0.06), transparent 55%);
+}
+.finder-page .file-row.pending {
+  background: linear-gradient(90deg, rgba(217, 119, 6, 0.08), transparent 55%);
+}
+
+/* Responsive: collapse sidebar into top color-coded rails on tablet/mobile */
+@media (max-width: 960px) {
+  .finder-shell {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .finder-sidebar {
+    display: none;
+  }
+  .finder-mobile-rails {
+    display: flex;
+  }
+  .finder-toolbar {
+    padding: 12px;
+  }
+  .finder-toolbar-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .finder-search {
+    flex: 1;
+    width: auto;
+    min-width: 140px;
+  }
+}
+
+@media (max-width: 560px) {
+  .finder-page-head h1 { font-size: 24px; }
+  .finder-toolbar-title p { display: none; }
+  .finder-folder-head { padding: 9px 12px; }
+  .finder-pathbar { padding: 8px 12px; }
+  .finder-page .file-row-main {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 11px 12px;
+  }
+  .finder-page .file-row-info {
+    flex: 1 1 calc(100% - 52px);
+  }
+  .finder-page .file-row-badges {
+    max-width: 100%;
+    justify-content: flex-start;
+    padding-left: 48px;
+  }
+  .finder-page .file-row-actions {
+    margin-left: auto;
+  }
+  .zip-entry-row { flex-wrap: wrap; }
+  .zip-entry-badges { width: 100%; justify-content: flex-start; padding-left: 44px; }
+  .finder-table th:nth-child(3),
+  .finder-table td:nth-child(3),
+  .finder-table th:nth-child(4),
+  .finder-table td:nth-child(4),
+  .finder-table th:nth-child(5),
+  .finder-table td:nth-child(5) {
+    display: none;
+  }
+  .finder-table th:nth-child(1) { width: 52%; }
+  .finder-table th:nth-child(2) { width: 26%; }
+  .finder-table th:nth-child(6) { width: 22%; }
+}
