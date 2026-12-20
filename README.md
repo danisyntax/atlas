@@ -83,7 +83,7 @@ Choose a provider in the setup assistant or **Settings → AI & mode**. Each pre
 
 | Provider | Default endpoint | API format | Starter models |
 |---|---|---|---|
-| **OpenCode** | `https://opencode.ai/inference/go/openai/v1` (Go) or `https://opencode.ai/inference/openai/v1` (API balance) | Chat Completions, or Responses for `gpt-*` / `codex` models | `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214), `deepseek-v4.1-flash-fast`, `glm-5.3`, `gpt-5.3-codex`, `gpt-6.2-sol` |
+| **OpenCode** | `https://opencode.ai/inference/go/openai/v1` (Go) or `https://opencode.ai/inference/openai/v1` (API balance) | Chat Completions, or Responses for `gpt-*` / `codex` models | `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214), `deepseek-v4.1-flash-fast` (DeepSeek V4.1 Flash 1214 Fast), `glm-5.3`, `gpt-5.3-codex`, `gpt-6.2-sol` |
 | **OpenAI / Codex** | `https://api.openai.com/v1` | Responses | `gpt-6-luna`, `gpt-6.2-sol`, `gpt-5.3-codex` |
 | **DeepSeek** | `https://api.deepseek.com` | Chat Completions | `deepseek-flash`, `deepseek-v4-pro` |
 | **Z.ai / GLM** | `https://api.z.ai/api/paas/v4` | Chat Completions | `glm-5.4`, `glm-5.3` |
@@ -380,6 +380,7 @@ Only Units 3 and 4 are modelled, starting blank on a fresh installation.
 - In **Offline** mode it uses only your units and built-in lessons, tells you so, and makes no AI or web requests at all.
 - With a configured provider, the model receives the retrieved sources + recent chat and answers concisely with inline citations. If the provider errors, Tutor falls back to a source summary and shows the error badge — it never crashes the chat.
 - Without a key, Tutor returns a clearly labelled local source summary plus web results (if online).
+- Tutor answers render GitHub-flavoured Markdown (via `remark-gfm`): compact tables render as real tables inside a horizontally scrollable, keyboard-focusable wrapper on phones, alongside task lists, strikethrough and autolinks.
 - Responses are tuned for ADHD-friendly revision: short paragraphs, bullets, bold key terms, UK English and £; no audio.
 
 ---

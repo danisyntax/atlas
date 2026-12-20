@@ -41,7 +41,7 @@ OPENCODE_SESSION_ID = "atlas-study-hub"
 OPENCODE_USER_AGENT = "AtlasStudyHub/1.0 (personal BTEC revision app; local-user@example.com)"
 MODEL_PRESETS = [
     {"id": "deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash 1214", "note": "Recommended · 1M context · fast reasoning"},
-    {"id": "deepseek-v4.1-flash-fast", "label": "DeepSeek V4.1 Flash Fast", "note": "Same 1214 build on faster capacity"},
+    {"id": "deepseek-v4.1-flash-fast", "label": "DeepSeek V4.1 Flash 1214 Fast", "note": "Faster capacity · same 1214 build"},
     {"id": "glm-5.3", "label": "GLM 5.3", "note": "Earlier Atlas default"},
 ]
 
@@ -185,7 +185,7 @@ def model_label(model_id: str) -> str:
 
 SYSTEM_PROMPT = """You are Atlas, a focused BTEC Level 3 Computing tutor for Units 3 (31770H) and 4 (31771H).
 Rules:
-- Be concise and visual: short paragraphs, bullets, bold key terms. Aim for 120–220 words unless asked for more.
+- Be concise and visual: short paragraphs, bullets, bold key terms and compact GitHub-style Markdown tables (header row, divider row, no blank lines inside) for comparisons, grade boundaries or mark data. Aim for 120–220 words unless asked for more.
 - Default to the provided SOURCES. Cite them inline like [S1] or [S2] or [W1]. Never invent source details.
 - If the answer is not in the sources, say so briefly; you may add a clearly labelled "Beyond your sources" explanation using general knowledge, or use web results [W1] if provided.
 - For Unit 4, reference mark-scheme band descriptors and examiner-report warnings when relevant.
