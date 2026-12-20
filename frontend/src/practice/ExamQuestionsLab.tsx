@@ -21,22 +21,38 @@ const UNIT3_TASKS = [
 export default function ExamQuestionsLab() {
   const navigate = useNavigate()
   const { toast } = useToast()
-  const [data, setData] = useState<{ questions: any[]; bundles: any[] } | null>(null)
+  const [data, setData] = useState<{ questions: any[]; bundles: any[]; past_papers?: any } | null>(null)
   const [error, setError] = useState('')
   const [unit, setUnit] = useState<'all' | 'unit4' | 'unit3'>('all')
   const [selectedId, setSelectedId] = useState<string>('')
   const [generating, setGenerating] = useState(false)
+  const [checkingPapers, setCheckingPapers] = useState(false)
 
   const load = () => {
     setError('')
-    get('/practice/exam')
+    return get('/practice/exam')
       .then((d) => {
-        setData({ questions: d.questions || [], bundles: d.bundles || [] })
+        setData({ questions: d.questions || [], bundles: d.bundles || [], past_papers: d.past_papers || null })
         setSelectedId((prev) => prev || d.questions?.[0]?.id || '')
       })
       .catch((e) => setError(e.message))
   }
   useEffect(() => { load() }, [])
+
+  const checkPapers = async () => {
+    setCheckingPapers(true)
+    try {
+      const d = await get('/practice/exam')
+      setData({ questions: d.questions || [], bundles: d.bundles || [], past_papers: d.past_papers || null })
+      const n = d.past_papers?.topics?.length || 0
+      const papers = d.past_papers?.paper_count || 0
+      toast(`Checked Library — ${papers} Unit 4 paper${papers === 1 ? '' : 's'} detected · ${n} scenarios ready`)
+    } catch (e: any) {
+      toast(e.message || 'Could not check for new past papers', 'error')
+    } finally {
+      setCheckingPapers(false)
+    }
+  }
 
   const filtered = useMemo(() => (data?.questions || []).filter((q) => unit === 'all' || q.unit_id === unit), [data, unit])
   const selected = useMemo(() => filtered.find((q) => q.id === selectedId) || filtered[0] || null, [filtered, selectedId])
@@ -52,8 +68,9 @@ export default function ExamQuestionsLab() {
     try {
       const res = await post('/practice/generate', { tool: 'exam' })
       const d = await get('/practice/exam')
-      setData({ questions: d.questions || [], bundles: d.bundles || [] })
-      toast('New exam paper generated — Unit 4 and Unit 3 scenarios ready')
+      setData({ questions: d.questions || [], bundles: d.bundles || [], past_papers: d.past_papers || null })
+      const topic = res.scenario?.topic || res.scenario?.unit4?.title || 'new scenario'
+      toast(`New exam paper generated — ${topic} + Unit 3 project`)
       window.setTimeout(() => document.getElementById('generated-papers')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
     } catch (e: any) {
       toast(e.message || 'Could not generate an exam paper', 'error')
@@ -71,7 +88,7 @@ export default function ExamQuestionsLab() {
         <div className="exam-hero-icon"><FileQuestion /></div>
         <div style={{ flex: 1, minWidth: 230 }}>
           <h2>Exam questions, decluttered</h2>
-          <p>Scenario first, <strong>key facts in bold</strong>, band data in a table, and the mark scheme tucked away until you’ve tried. Generate a fresh paper whenever you want infinite practice.</p>
+          <p>Scenario first, <strong>key facts in bold</strong>, band data in a table, and the mark scheme tucked away until you’ve tried. Generate a fresh paper from the <strong>Unit 4 past-paper bank</strong> — currency, pizza, lawns, supercars, parcels, mobile phones and more, not just solar.</p>
         </div>
         <button className="btn btn-primary" onClick={generate} disabled={generating}>
           {generating ? <Loader2 className="spin" /> : <Wand2 />} Generate new exam paper
@@ -86,12 +103,46 @@ export default function ExamQuestionsLab() {
           </div>
           <button className="btn btn-secondary btn-sm" onClick={generate} disabled={generating}>{generating ? <Loader2 className="spin" /> : <RefreshCw />} Another paper</button>
         </div>
+        {data.past_papers && (
+          <div className="past-paper-bank card card-pad">
+            <div className="past-paper-bank-main">
+              <span className="past-paper-bank-icon"><Sparkles /></span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong>{data.past_papers.topics?.length || 0} Unit 4 past-paper scenarios ready</strong>
+                <p>
+                  {data.past_papers.paper_count
+                    ? `${data.past_papers.paper_count} Unit 4 question paper${data.past_papers.paper_count === 1 ? '' : 's'} detected in your Library`
+                    : 'Built-in past-paper bank — upload a past-paper ZIP or PDF to add more'}
+                  {' · '}checked every time you generate. Solar is just 1 of {data.past_papers.topics?.length || 0}; the least-used topic comes next.
+                </p>
+                {(data.past_papers.unseen_count || 0) > 0 && (
+                  <p className="past-paper-new">
+                    New from uploads: {(data.past_papers.topics || []).filter((t: any) => t.unseen).map((t: any) => t.topic).join(' · ')}
+                  </p>
+                )}
+                <details className="past-paper-topics">
+                  <summary>See all {data.past_papers.topics?.length || 0} topics</summary>
+                  <div className="past-paper-chips">
+                    {(data.past_papers.topics || []).map((t: any) => (
+                      <span key={t.key} className={cls('past-paper-chip', t.unseen && 'new')}>
+                        <strong>{t.topic}</strong><small>{t.series}{t.from_upload ? '' : ' · built in'}</small>
+                      </span>
+                    ))}
+                  </div>
+                </details>
+              </div>
+              <button className="btn btn-secondary btn-sm" onClick={checkPapers} disabled={checkingPapers}>
+                {checkingPapers ? <Loader2 className="spin" /> : <RefreshCw />} Check papers
+              </button>
+            </div>
+          </div>
+        )}
         {data.bundles.length === 0 ? (
           <div className="card card-pad generated-empty">
             <div className="generated-empty-art"><Sparkles /></div>
             <div style={{ flex: 1, minWidth: 220 }}>
               <strong>No generated papers yet</strong>
-              <p>Each generated paper creates a consistent Unit 4 quote scenario (with fresh limits, bands and prices) plus a Unit 3 project scenario. Open the linked labs to build and check answers against the exact generated numbers.</p>
+              <p>Each generated paper picks a different Unit 4 past-paper scenario (with its own brief and linked labs) plus a Unit 3 project scenario. New papers uploaded to your Library are checked automatically.</p>
             </div>
             <button className="btn btn-primary" onClick={generate} disabled={generating}>{generating ? <Loader2 className="spin" /> : <Wand2 />} Generate first paper</button>
           </div>
@@ -101,22 +152,25 @@ export default function ExamQuestionsLab() {
               <motion.article key={b.id} className="card generated-paper" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.2) }}>
                 <div className="generated-paper-head">
                   <div>
-                    <div className="eyebrow">Generated exam paper · {formatWhen(b.created_at)}</div>
+                    <div className="eyebrow">Generated exam paper · {formatWhen(b.created_at)}{b.series ? ` · ${b.series}` : ''}</div>
                     <h3>{b.title}</h3>
                   </div>
-                  <span className="badge purple"><Sparkles size={12} /> Fresh numbers &amp; limits</span>
+                  <span className={cls('badge', b.template === 'solar-quotation' || !b.template ? 'purple' : 'blue')}>
+                    {b.template === 'solar-quotation' || !b.template ? <><Sparkles size={12} /> Fresh numbers &amp; limits</> : <><Layers size={12} /> Past paper · {b.series || 'Unit 4'}</>}
+                  </span>
                 </div>
                 <div className="generated-paper-grid">
                   <div className="generated-unit">
                     <div className="generated-unit-head">
                       <span className="badge unit4">Unit 4 · 31771H</span>
-                      <span className="card-sub">10 + 10 + 6 + 24 marks available</span>
+                      <span className="card-sub">{b.unit4.tasks?.length ? `${b.unit4.tasks.map((t: any) => t.marks).filter((m: any) => m != null).join(' + ')} marks available` : 'Unit 4 exam tasks'}</span>
                     </div>
+                    {b.unit4.source && <div className="past-paper-source">{b.unit4.source}</div>}
                     <ScenarioBrief exam={b.unit4} />
                     <div className="generated-actions">
-                      <button className="btn btn-primary btn-sm" onClick={() => navigate(`/practice?tab=flowchart&scenario=${b.unit4.flow_id}`)}><Layers /> Open Flowchart builder <ArrowRight /></button>
-                      <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=testplan&scenario=${b.unit4.testplan_id}`)}><BookOpenCheck /> Open Test Plan lab</button>
-                      <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=python&scenario=${b.unit4.python_id}`)}><BookOpen /> Open Python lab</button>
+                      {b.unit4.flow_id && <button className="btn btn-primary btn-sm" onClick={() => navigate(`/practice?tab=flowchart&scenario=${b.unit4.flow_id}`)}><Layers /> Open Flowchart builder <ArrowRight /></button>}
+                      {b.unit4.testplan_id && <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=testplan&scenario=${b.unit4.testplan_id}`)}><BookOpenCheck /> Open Test Plan lab</button>}
+                      {b.unit4.python_id && <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=python&scenario=${b.unit4.python_id}`)}><BookOpen /> Open Python lab</button>}
                     </div>
                   </div>
                   <div className="generated-unit">

@@ -251,7 +251,7 @@ export default function PythonLab() {
               </button>
             ))}
           </div>
-          <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating} title="Create a fresh Python scenario with new bands and prices">
+          <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating} title="Create a fresh Python scenario from the Unit 4 past-paper bank">
             {generating ? <Loader2 className="spin" /> : <Sparkles />} New scenario
           </button>
         </div>
@@ -370,7 +370,7 @@ export default function PythonLab() {
                 <p>Press <strong>Check my work</strong> and Atlas runs your code against the scenario’s tests, checks the required logic, and tells you exactly what to fix next.</p>
                 <div className="feedback-empty-tips">
                   <span><CheckCircle2 size={14} /> Hidden edge cases & exact output formats</span>
-                  <span><CheckCircle2 size={14} /> Loops, ValueError, if/elif, file append</span>
+                  <span><CheckCircle2 size={14} /> Input parsing, validation, calculations, output format</span>
                   <span><CheckCircle2 size={14} /> Every attempt saved with your code</span>
                 </div>
               </div>

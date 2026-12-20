@@ -37,6 +37,7 @@ from .db import (
     today_local,
 )
 from .generators import generate_bundle
+from .past_papers import check_papers, public_past_papers
 from .graders import grade_flowchart, grade_testplan, grade_u3_task
 from .progress import (
     complete_for_check,
@@ -76,7 +77,7 @@ from .python_runner import grade_python, run_code
 from .seed import init_db
 from .setup_imports import setup_files, sort_starters
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 
 @asynccontextmanager
@@ -1229,7 +1230,10 @@ def exam_questions() -> dict[str, Any]:
     with get_db() as conn:
         questions = get_content(conn, "exam_questions")
         bundles = list(reversed(get_content(conn, "exam_bundles")))
-        return {"questions": questions, "bundles": bundles}
+        # Checks the Library + materials inbox every time so a newly uploaded past-paper
+        # ZIP/PDF is picked up immediately by the scenario generator.
+        past_papers = check_papers(conn)
+        return {"questions": questions, "bundles": bundles, "past_papers": public_past_papers(past_papers)}
 
 
 @app.post("/api/practice/generate")
@@ -1244,10 +1248,17 @@ def generate_scenario(body: dict[str, Any] = Body(default={})) -> dict[str, Any]
             seed_int = int(seed_val)
         except Exception:
             raise HTTPException(400, "seed must be an integer")
+    template = body.get("template")
+    if template is not None:
+        template = str(template).strip()[:80] or None
     with get_db() as conn:
-        result = generate_bundle(conn, seed=seed_int)
+        papers_info = check_papers(conn)
+        try:
+            result = generate_bundle(conn, seed=seed_int, template=template, tool=tool, papers=papers_info["papers"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
     scenario = result["bundle"] if tool == "exam" else result[{"flowchart": "flow", "testplan": "testplan", "python": "python"}[tool]]
-    return {"tool": tool, "scenario": scenario, "bundle": result["bundle"]}
+    return {"tool": tool, "scenario": scenario, "bundle": result["bundle"], "past_papers": public_past_papers(papers_info)}
 
 
 # ---------------------------------------------------------------------------

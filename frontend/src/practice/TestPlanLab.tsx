@@ -198,6 +198,7 @@ export default function TestPlanLab() {
   if (!scenario) return <div className="card empty-state"><h3>No test plan scenario</h3></div>
 
   const filledRows = rows.filter((r) => r.purpose || r.data || r.expected).length
+  const genericScenario = Boolean(scenario.exam) && scenario.template !== 'solar-quotation'
 
   return (
     <div className="lab-shell">
@@ -212,7 +213,7 @@ export default function TestPlanLab() {
               </button>
             ))}
           </div>
-          <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating} title="Create a fresh test-plan scenario with new limits, bands and prices">
+          <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating} title="Create a fresh test-plan scenario from the Unit 4 past-paper bank">
             {generating ? <Loader2 className="spin" /> : <Sparkles />} New scenario
           </button>
         </div>
@@ -237,7 +238,7 @@ export default function TestPlanLab() {
         <div className="tp-toolbar">
           <div>
             <h2 className="card-title"><ListChecks /> Test plan</h2>
-            <div className="card-sub">{rows.length === 1 ? '1 row' : `${rows.length} rows`} · {filledRows} started · every band, validation rule, bad data type and boundary needs coverage</div>
+            <div className="card-sub">{rows.length === 1 ? '1 row' : `${rows.length} rows`} · {filledRows} started · cover every normal case, validation rule, bad data type and boundary</div>
           </div>
           <div className="tp-toolbar-actions">
             {cleared && (
@@ -276,9 +277,9 @@ export default function TestPlanLab() {
                       {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   </td>
-                  <td><textarea className="tp-cell" rows={2} value={r.purpose} onChange={(e) => updateRow(r.id, 'purpose', e.target.value)} placeholder="e.g. Valid band 2 quote" /></td>
-                  <td><textarea className="tp-cell mono" rows={2} value={r.data} onChange={(e) => updateRow(r.id, 'data', e.target.value)} placeholder="e.g. length 5, width 5" /></td>
-                  <td><textarea className="tp-cell" rows={2} value={r.expected} onChange={(e) => updateRow(r.id, 'expected', e.target.value)} placeholder="e.g. 12 panels, 4.5 kW, £5,840, fee £2,300" /></td>
+                  <td><textarea className="tp-cell" rows={2} value={r.purpose} onChange={(e) => updateRow(r.id, 'purpose', e.target.value)} placeholder={genericScenario ? 'e.g. Normal valid order' : 'e.g. Valid band 2 quote'} /></td>
+                  <td><textarea className="tp-cell mono" rows={2} value={r.data} onChange={(e) => updateRow(r.id, 'data', e.target.value)} placeholder={genericScenario ? 'e.g. exact inputs from the brief' : 'e.g. length 5, width 5'} /></td>
+                  <td><textarea className="tp-cell" rows={2} value={r.expected} onChange={(e) => updateRow(r.id, 'expected', e.target.value)} placeholder={genericScenario ? 'e.g. exact expected result & total' : 'e.g. 12 panels, 4.5 kW, £5,840, fee £2,300'} /></td>
                   <td><textarea className="tp-cell" rows={2} value={r.actual} onChange={(e) => updateRow(r.id, 'actual', e.target.value)} placeholder="What actually happened" /></td>
                   <td><textarea className="tp-cell" rows={2} value={r.comments} onChange={(e) => updateRow(r.id, 'comments', e.target.value)} placeholder="Pass/fail + note" /></td>
                   <td><button className="icon-btn danger" onClick={() => removeRow(r.id)} title="Delete row"><Trash2 /></button></td>
@@ -329,9 +330,7 @@ export default function TestPlanLab() {
               <h2>Ready when you are</h2>
               <p>Fill in normal, abnormal and extreme tests, then press <strong>Check my work</strong>. You’ll get a score out of 10, specific fixes, and every attempt is saved so you can watch the score climb.</p>
               <div className="feedback-empty-tips">
-                <span><Check size={14} /> Every band: 8, 12, 16, 20 panels</span>
-                <span><Check size={14} /> Totals: £5,060 · £5,840 · £8,520 · £9,300</span>
-                <span><Check size={14} /> Invalid length, width, text and boundary values</span>
+                {scenario.checklist?.slice(0, 3).map((tip: string, i: number) => <span key={i}><Check size={14} /> {tip}</span>)}
               </div>
             </div>
           )}

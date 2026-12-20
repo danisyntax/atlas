@@ -10,6 +10,7 @@ test.beforeAll(() => {
 })
 
 test('Finder Library UI, ZIP explorer, Inbox save, dedupe modal, Tutor RAG & responsive audit', async ({ page }) => {
+  test.skip(!process.env.ATLAS_TEST_URL, 'Seeded Library UI audit — set ATLAS_TEST_URL to a seeded Atlas server (e.g. http://127.0.0.1:8003) to run it.')
   const consoleErrors: string[] = []
   const pageErrors: string[] = []
   page.on('console', (m) => {

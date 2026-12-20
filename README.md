@@ -20,6 +20,8 @@ Atlas turns your notes, mocks, examiner reports and lessons into a focused revis
 
 ## Quick start
 
+**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.0.1](https://github.com/danisyntax/atlas/releases/tag/v1.0.1) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.0.1/atlas-v1.0.1-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.0.1/SHA256SUMS.txt)). Both [`main`](https://github.com/danisyntax/atlas/tree/main) and [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch) include all v1.0.1 fixes.
+
 **Requirements:** Python 3.12 with [uv](https://docs.astral.sh/uv/), plus Node.js 20+ / npm to build the interface. The launcher installs missing Python and frontend dependencies on its first run.
 
 **Upgrading an existing checkout?** Run `npm ci` in `frontend/` to install the versions in the updated lockfile, then start Atlas from the repository root. Your profile and Library stay in the data folder.
@@ -144,7 +146,7 @@ The **sidebar can be minimised** to a 78 px icon rail with the button beside the
 | **Dashboard** | Personalised greeting (or neutral when no name is set), next exam session with live countdown (or an **Add exam dates** prompt when none are scheduled), today’s ≤ 60 minute plan, streak, module progress, a **Study log**, Unit 3/4 grade cards (empty states until marks are added), continue-learning, recent practice and library. Matching plan tasks tick automatically. |
 | **Library** | Upload files, folders and ZIP archives; recursive extraction; parsed previews; AI/smart suggestions into **Unit → Assignment → Topic**, which you confirm or edit. Folder view groups everything by unit and assignment. **PDFs open in a built-in PDF.js viewer** with an **Extracted text** tab. Fresh installs start empty; your own uploads populate it. |
 | **Learn** | 13 short modules (55 bite-size cards) and 17 examiner-report insights on Units 3 & 4. Flowcharts and test plans are the priority. Each card has a quick check. |
-| **Practice** | Starts with a simple **grid of labs** (plus quick-recall tiles), then opens one tool at a time with a compact tab bar and an **All practice** back button. Seven tools: **Flowchart builder**, **Test Plan lab**, **Python lab (mini IDE)**, **Unit 3 workspaces**, **Exam questions** (clean sheets + infinite generated papers), **Examiner traps**, **Flashcards**. Every check returns **1–10** with specific fixes and saves the attempt. |
+| **Practice** | Starts with a simple **grid of labs** (plus quick-recall tiles), then opens one tool at a time with a compact tab bar and an **All practice** back button. Seven tools: **Flowchart builder**, **Test Plan lab**, **Python lab (mini IDE)**, **Unit 3 workspaces**, **Exam questions** (clean sheets + generated papers from a Unit 4 past-paper bank), **Examiner traps**, **Flashcards**. Every check returns **1–10** with specific fixes and saves the attempt. |
 | **Post-exam review** | Starts with a **grid per unit** (your reviews with PDF thumbnails, progress, and an upload tile). Click a review → detail page with **Mistakes / Your paper / Add mistakes** tabs. Upload a past paper or marked script, or add mistakes manually. |
 | **Tutor** | Source-grounded chat across your confirmed library files, built-in lessons and examiner insights. Web fallback when online; strictly units-only when offline. Saves conversations. |
 | **Grades** | Units 3 & 4 only. Enter a reported total or a full breakdown (Unit 4: six activities; Unit 3: Part A/B); a saved total takes priority over an old breakdown until you save a changed breakdown. Live what-if sliders, partial-score states, boundaries and “where your marks are hiding” links. |
@@ -180,7 +182,7 @@ Add the dates and rooms you know in **Settings → Exam sessions** (or via the d
 
 ---
 
-## Clean exam questions & infinite generated scenarios
+## Clean exam questions & generated past-paper scenarios
 
 ### Exam questions tab
 
@@ -188,31 +190,32 @@ Practice → **Exam questions** replaces walls of text with a clean exam sheet:
 
 - **Context** in one short paragraph.
 - **Key facts in bold** as separate scannable cards (limits, validation rules, formula, edge cases).
-- **Band data** in four at-a-glance cards (band, panels, max power, install fee, total, worked example).
+- **Band data** in at-a-glance cards when a scenario has bands.
 - **What the examiner asks** as numbered tasks with mark badges.
 - **Mark scheme & examiner notes** collapsed in a `<details>` panel until opened.
 - Curated questions cover Unit 4 Activities 1, 3, 4 and 5 and Unit 3 Parts A and B; the side list switches between them without reloading.
 
 The same `ScenarioBrief` component renders the brief inside the Flowchart, Test Plan and Python labs — collapsed behind **Show brief & key facts** so the interactive workspace stays above the fold.
 
-### Generate your own scenarios
+### Generated exam papers from the Unit 4 past-paper bank
 
-**Generate new exam paper** (or **New scenario** inside Flowchart builder, Test Plan lab and Python lab) calls `POST /api/practice/generate`. Each call builds a consistent, fresh scenario with:
+**Generate new exam paper** (or **New scenario** inside Flowchart builder, Test Plan lab and Python lab) calls `POST /api/practice/generate`. Instead of always making another solar-panel quote, it rotates fairly through a bank of **15 Unit 4 scenarios** (least-used topic next, never repeating the previous one):
 
-- a new company/product, roof-length and roof-width limits (e.g. 4–14 m, 3–6 m),
-- four new contiguous-ish area bands with computed achievable examples and a real gap for the “No matching band” path,
-- new panel counts, max power outputs, panel price, inverter price and two installation fees,
-- pre-computed exact expected totals for every band,
-- a paired **Unit 3 project scenario** (client, system, budget, go-live date, users, team absence, second Part B issue, success criteria).
+- **Solar Quotation** — the original generated variant with fresh limits, bands, panel counts, power outputs and prices.
+- **Real past-paper topics:** Currency Exchange (Jan 2019), Pizza Calculator (Jun 2019), Property Agency Commission (Jan 2020), Student Test Results (Jan 2021), Lawn Work (Jan 2022), Password Rating (Jun 2022), Supercar Hire (Jan 2023), Parcel Calculator (Jun 2023), Computer Games Scores (Jan 2024), Mobile Phone Price (Jun 2024), Username Password Generator (Jan 2025), Race Times (Jun 2018), Primary Maths Quiz (Jun 2025) and Typing Speed (Jan 2026).
 
-One generated bundle creates **four linked practice artifacts** that share the same numbers:
+Each generated paper includes a Unit 4 brief with real scenario data/rules, five Activity 1–5 tasks and mark scheme notes, plus a linked **Unit 3 project scenario** (client, system, budget, go-live date, users, team absence, second Part B issue, success criteria).
 
-1. Flowchart scenario — the flowchart grader reads limits, bands, powers and prices from the scenario, not hardcoded solar values.
-2. Test-plan scenario — the test-plan grader recomputes band totals, limits and boundaries from the scenario.
-3. Python scenario — input/output tests, sample examples and static checks are generated from the same numbers; reference solutions achieve 10/10 across random seeds.
-4. Unit 3 scenario — clean exam sheet for PID/Gantt/checkpoint/email practice.
+**New papers are checked every time.** `GET /api/practice/exam` and `POST /api/practice/generate` scan the Library database and `data/materials` inbox, so a past-paper ZIP/PDF uploaded through Library or dropped into the bulk inbox is picked up on the next page load/generation without restarting. Known papers confirm their built-in topic/series; a genuinely new paper becomes an **Unseen past paper** scenario with its extracted brief facts and its own key. The Exam questions tab shows the detected paper count, all available topics and a **Check papers** button.
 
-Generated scenarios persist in SQLite (latest 30 per kind, latest 3 shown as chips per lab plus the seeded ones, and latest 6 bundles in Exam questions) so you can revisit them across restarts. `pytest` covers 8–20 random seeds end-to-end for all three auto-graded labs.
+**Linked labs:**
+
+1. **Flowchart builder** — topic-specific rubric checks inputs, validation, calculations, outputs and BCS structure against the scenario brief.
+2. **Test Plan lab** — topic-specific case checks for normal, abnormal, boundary and bad-data tests, plus specificity and coverage scoring.
+3. **Python lab** — runnable input/output tests, sample examples and static checks for every topic except Primary Maths Quiz and Typing Speed (where random questions/timing do not suit deterministic auto-tests); a reference solution scores 10/10 for each supported topic.
+4. **Unit 3 scenario** — clean exam sheet for PID/Gantt/checkpoint/email practice.
+
+Generated scenarios persist in SQLite (latest 30 per kind; latest 3 shown as chips per lab, latest 6 bundles in Exam questions) so you can revisit them across restarts. The `pytest` suite covers generation of every template, rotation through all 15 topics, unseen-paper detection, and reference grading.
 
 ## The labs (and how scoring works)
 
@@ -448,7 +451,8 @@ atlas/
       setup_imports.py    setup file listing, conservative mark extraction, starter sorting
       providers.py        provider presets, endpoint/template validation, request/response adapters
       graders.py          flowchart, test-plan and Unit 3 deterministic graders (scenario-parameterised)
-      generators.py       infinite scenario generator + structured exam briefs (Units 3 & 4)
+      generators.py       solar scenario generator + structured exam briefs (Units 3 & 4)
+      past_papers.py      Unit 4 past-paper bank, history/inbox detection, rubrics & Python scenarios
       review.py           post-exam review payload, papers, AI analysis, flowchart editor draft
       review_content.py   legacy seeded review cards and editable flowchart rebuild
       python_runner.py    cross-platform sandboxed Python execution + scenario grading
@@ -473,7 +477,7 @@ atlas/
   scripts/start.py        cross-platform launcher (+ --preview isolation)
   scripts/start.sh        macOS/Linux entry point (delegates to start.py)
   scripts/dev.sh          Vite + uvicorn dev mode (macOS/Linux)
-  Dockerfile, docker-compose.yml, .env.example
+  Dockerfile, docker-compose.yml, .env.example, QUICKSTART.md
 ```
 
 - **Design:** Two Apple design skills are installed side by side in `.agents/skills/`: `apple-design` (from **dickwu/apple-design-skill** — HIG review/audit, Liquid Glass discipline, accessibility, contrast, typography, content rules) and `emil-apple-design` (from **emilkowalski/skills** — fluid interfaces, springs, interruptibility, momentum, direct manipulation). Both were used for the onboarding and provider forms: a centred rounded macOS-style window, small determinate progress bar, directional horizontal step transitions (opacity-only with reduced motion), macOS-style light/dark/system previews, SF Pro/system stack, opaque content surfaces with the alpine backdrop restricted to the window surround, 44 px touch targets on small layouts, visible keyboard focus rings, inline errors with `aria-invalid`/`aria-describedby`, and WCAG AA contrast-checked tokens (light secondary 7.3:1 on surface / 6.7:1 on surface-2, red 5.4:1, green 5.8:1, accent text 5.7:1; dark secondary 8.4:1, red 6.3:1, green 7.9:1, accent text 8.3:1; white on the action blue 5.6:1 light / 5.3:1 dark).
@@ -511,7 +515,7 @@ npm run build
 - **Key storage:** keys are stored unencrypted in local SQLite (`settings` table) or `.env` for OpenCode; use full-disk protection and never commit `.env` or `data/`.
 - **Offline vs online:** Offline mode blocks all AI and web requests in the backend (`chat_completion`, `web_search`, Tutor, AI sorting and review analysis all short-circuit). Online mode without a key still allows web search in Tutor (if `ATLAS_WEB_ENABLED=1`) and summarises local sources.
 - **PDF viewer** is PDF.js 4.10 loaded locally with its worker bundled by Vite; no external CDN. Supports page navigation/jump, zoom 35–320%, fit-width, rotation, keyboard arrows/+/− and internal scrolling.
-- **Infinite generator** is deterministic given a seed and creates new data + answers from templates, not arbitrary new domains; generated Unit 3 scenarios are exam sheets linked to the Unit 3 workspaces (no automatic free-text grader for generated Unit 3 answers).
+- **Infinite generator, now a general Unit 4 past-paper bank:** every Unit 3 and Unit 4 generated paper uses the same deterministic template/rubric format (no AI needed). Unit 4 rotates fairly across the solar variant and 14 real past-paper topics — Currency Exchange, Pizza Calculator, Property Agency Commission, Student Test Results, Lawn Work Calculator, Password Rating, Supercar Hire, Parcel Calculator, Computer Games Scores, Mobile Phone Price, Username Password Generator, Race Times, Primary Maths Quiz and Typing Speed. Each generated paper checks the Library and `materials/inbox` on every request; new past-paper PDFs/ZIPs are matched to a built-in topic or become an "Unseen past paper" scenario with extracted brief facts. Flowchart and test-plan labs grade topic-specific rubrics; Python lab scenarios cover every topic except Maths Quiz and Typing Speed (where random questions/timing make deterministic auto-tests unsuitable). Generated Unit 4 scenarios are generated exam sheets/tasks, not arbitrary open-domain free-text graders; generated Unit 3 scenarios are exam sheets linked to the Unit 3 workspaces (no automatic free-text grader for generated Unit 3 answers).
 - **Legacy flowchart draft** is a faithful rebuild from extracted PDF text, not an original-file round-trip (25 shapes/27 connections); it exists only in profiles that already hold the original seeded review.
 - **MPP** is a best-effort readable string extract; **Project XML** gets full task/resource parsing. `.pub` and legacy `.doc/.ppt` are inventoried/downloadable but not parsed.
 - **Browser uploads** are sent one file at a time within a pack; for very large collections use the `materials/` inbox folder.

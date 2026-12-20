@@ -1304,7 +1304,7 @@ export default function FlowchartLab() {
                       <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating}>
                         {generating ? <Loader2 className="spin" /> : <Sparkles />} New scenario
                       </button>
-                      <p className="card-sub">Each new scenario generates fresh limits, area bands, prices and a linked Unit 3 project scenario.</p>
+                      <p className="card-sub">Each new scenario picks a Unit 4 past-paper topic (or a fresh solar variant) plus a linked Unit 3 project scenario.</p>
                     </>
                   )}
                 </div>
@@ -1373,7 +1373,7 @@ export default function FlowchartLab() {
                       </div>
                     ))}
                   </div>
-                  <p className="hint-text" style={{ marginTop: 10 }}>{allLiveOk ? 'Structure looks clean. Press Check my work for the full scenario rubric.' : 'These are quick structure checks. The full check also tests validation, bands, price formula and outputs.'}</p>
+                  <p className="hint-text" style={{ marginTop: 10 }}>{allLiveOk ? 'Structure looks clean. Press Check my work for the full scenario rubric.' : 'These are quick structure checks. The full check also tests validation, calculations, scenario requirements and outputs.'}</p>
                 </>
               )}
 
@@ -1413,7 +1413,7 @@ export default function FlowchartLab() {
                   <div className="feedback-empty compact-empty">
                     <div className="feedback-empty-art"><Target /></div>
                     <h2>Check my work</h2>
-                    <p>Atlas checks BCS structure, validation decisions, retry loops, area calculation, all four bands, the price formula and outputs — then scores it 1–10 with exact fixes.</p>
+                    <p>Atlas checks BCS structure, validation decisions, calculations, scenario requirements and outputs — then scores it 1–10 with exact fixes.</p>
                     <button className="btn btn-primary" onClick={check} disabled={checking}>{checking ? <Loader2 className="spin" /> : <ShieldCheck />} Check my work</button>
                   </div>
                 )
