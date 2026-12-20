@@ -177,3 +177,28 @@ def test_full_textbook_routes_to_inbox_and_is_searchable_by_tutor(client):
     assert ri.json()["text_length"] > 100
 
     client.delete(f"/api/library/files/{fid}")
+
+
+def test_zip_skips_office_temp_lock_files(client):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("~$stplan.docx", b"temp office lock file")
+        zf.writestr("desktop.ini", b"[ShellClassInfo]")
+        zf.writestr("Thumbs.db", b"thumbs")
+        zf.writestr("real_notes.txt", b"Unit 4 flowchart validation notes and test plan table.")
+    zip_bytes = buf.getvalue()
+
+    pack = client.post("/api/library/packs", json={"name": "Office junk test", "kind": "zip"}).json()["pack"]
+    up = client.post(
+        f"/api/library/packs/{pack['id']}/files",
+        files={"file": ("office_junk.zip", zip_bytes, "application/zip")},
+        data={"rel_path": "office_junk.zip"},
+    ).json()
+    names = [f["name"] for f in up["files"]]
+    assert "real_notes.txt" in names
+    assert "~$stplan.docx" not in names
+    assert "desktop.ini" not in names
+    assert "Thumbs.db" not in names
+
+    for f in client.get(f"/api/library/files?pack_id={pack['id']}").json()["files"]:
+        client.delete(f"/api/library/files/{f['id']}")

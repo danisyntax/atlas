@@ -12,15 +12,13 @@ A clean, Apple-inspired, local-first learning hub for **Pearson BTEC Level 3 Nat
 
 Atlas turns your notes, mocks, examiner reports and lessons into a focused revision workspace — without walls of reading. A first-run setup assistant personalises the app, sorts starter files into Units 3 and 4, extracts marks from your reports and connects the AI provider of your choice (or runs fully offline). Everything is stored locally in a single data folder.
 
-> **Current state:** the original profile keeps running locally at **http://127.0.0.1:8000** from `atlas/data/`. The onboarding work lives on the `devbranch` and can be tried in an isolated preview at **http://127.0.0.1:8001** (`./scripts/start.sh --preview`), which uses `.atlas-preview/` for both its build and its database. Nothing is sent to a third party except when you switch on AI or web features with your own credentials.
-
-> **Agent handoff (`[OpenCode]`):** If you are an AI agent picking up work here, read **[`../HANDOFF.md`](../HANDOFF.md)** and **[`../setupHandoff.md`](../setupHandoff.md)** first. They hold the current verified state, branch information, run/test instructions, open items and the change log (tagged with the agent name). After every change, update the handoffs and tag your entry with your own agent name.
-
 ---
 
 ## Quick start
 
-**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.0.1](https://github.com/danisyntax/atlas/releases/tag/v1.0.1) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.0.1/atlas-v1.0.1-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.0.1/SHA256SUMS.txt)). Both [`main`](https://github.com/danisyntax/atlas/tree/main) and [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch) include all v1.0.1 fixes.
+**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.1.0](https://github.com/danisyntax/atlas/releases/tag/v1.1.0) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.1.0/atlas-v1.1.0-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.1.0/SHA256SUMS.txt)). Both [`main`](https://github.com/danisyntax/atlas/tree/main) and [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch) include all v1.1.0 updates.
+
+> **Security note:** Atlas is single-user and local-first with **no login or authentication**. Bind to `127.0.0.1` (the default) and never expose port `8000` directly to the public internet. Nothing leaves your computer except when you switch on AI or web features with your own credentials.
 
 **Requirements:** Python 3.12 with [uv](https://docs.astral.sh/uv/), plus Node.js 20+ / npm to build the interface. The launcher installs missing Python and frontend dependencies on its first run.
 
@@ -135,7 +133,7 @@ For **Custom API → Custom JSON**, Atlas sends exactly what you describe:
 
 `.env` (ignored by git) is optional. For OpenCode it can provide `OPENCODE_API_KEY`, `OPENCODE_MODEL` (default `deepseek-v4.1-flash`), `OPENCODE_BASE_URL` (default Go endpoint) and optional `OPENCODE_GO_BASE_URL` / `OPENCODE_API_BASE_URL`. Values saved in Settings override `.env`; the environment key is only used for the OpenCode provider pointed at an official `opencode.ai` endpoint. Other providers are configured in the app only. See `.env.example` for every variable (`ATLAS_DATA_DIR`, `ATLAS_HOST`, `PORT`, `ATLAS_MAX_GB`, `ATLAS_WEB_ENABLED`, `ATLAS_FRONTEND_DIST`).
 
-The **sidebar can be minimised** to a 78 px icon rail with the button beside the Atlas breadcrumb; the preference is remembered across reloads. On phones/tablets the sidebar becomes a slide-out drawer.
+The **sidebar divides Unit 3 and Unit 4 into two dedicated tabs** (purple for Unit 3, blue for Unit 4), with a **Shared** section underneath for **Library** and **Tutor**. Switching tabs scopes Overview, Learn, Practice, Post-exam review, Grades and the Next Session card to the active unit; on phones a compact `U3 | U4` switcher sits in the top bar. The sidebar can also be minimised to a 78 px icon rail (with `U3`/`U4` micro toggles) beside the Atlas breadcrumb; the preference is remembered across reloads. On phones/tablets the sidebar becomes a slide-out drawer.
 
 ---
 
@@ -143,14 +141,14 @@ The **sidebar can be minimised** to a 78 px icon rail with the button beside the
 
 | Page | What it does |
 |---|---|
-| **Dashboard** | Personalised greeting (or neutral when no name is set), next exam session with live countdown (or an **Add exam dates** prompt when none are scheduled), today’s ≤ 60 minute plan, streak, module progress, a **Study log**, Unit 3/4 grade cards (empty states until marks are added), continue-learning, recent practice and library. Matching plan tasks tick automatically. |
-| **Library** | Upload files, folders and ZIP archives; recursive extraction; parsed previews; AI/smart suggestions into **Unit → Assignment → Topic**, which you confirm or edit. Folder view groups everything by unit and assignment. **PDFs open in a built-in PDF.js viewer** with an **Extracted text** tab. Fresh installs start empty; your own uploads populate it. |
-| **Learn** | 13 short modules (55 bite-size cards) and 17 examiner-report insights on Units 3 & 4. Flowcharts and test plans are the priority. Each card has a quick check. |
-| **Practice** | Starts with a simple **grid of labs** (plus quick-recall tiles), then opens one tool at a time with a compact tab bar and an **All practice** back button. Seven tools: **Flowchart builder**, **Test Plan lab**, **Python lab (mini IDE)**, **Unit 3 workspaces**, **Exam questions** (clean sheets + generated papers from a Unit 4 past-paper bank), **Examiner traps**, **Flashcards**. Every check returns **1–10** with specific fixes and saves the attempt. |
-| **Post-exam review** | Starts with a **grid per unit** (your reviews with PDF thumbnails, progress, and an upload tile). Click a review → detail page with **Mistakes / Your paper / Add mistakes** tabs. Upload a past paper or marked script, or add mistakes manually. |
-| **Tutor** | Source-grounded chat across your confirmed library files, built-in lessons and examiner insights. Web fallback when online; strictly units-only when offline. Saves conversations. |
-| **Grades** | Units 3 & 4 only. Enter a reported total or a full breakdown (Unit 4: six activities; Unit 3: Part A/B); a saved total takes priority over an old breakdown until you save a changed breakdown. Live what-if sliders, partial-score states, boundaries and “where your marks are hiding” links. |
-| **Settings** | **Open setup**, Light/Dark/System theme, name, daily cap, pause today, five editable exam session slots (undated until you add them), **AI & mode** (Offline/Online, provider, model, endpoint/plan, effort, API key, Save, Save and test, Remove key), library/storage paths and inbox scanner. |
+| **Overview** | Unit-scoped greeting (neutral when no name is set), next session countdown for the active unit (or an **Add exam dates** prompt when none are scheduled), today’s ≤ 60 minute plan (with a quick toggle for all tasks), streak, module progress, **Study log**, active unit grade card, continue-learning, recent practice and files. Matching plan tasks tick automatically. |
+| **Library** | Apple Finder-inspired split layout with color-coded sidebar & mobile rails, collapsible **Folder** view and sortable 6-column **List** view, bottom Path Bar, client + server **SHA-256 duplicate protection**, **ZIP archive contents explorer** + pack filter, and **universal Inbox textbooks** searchable from any unit. **PDFs open in a built-in PDF.js viewer** with **Extracted text** and **Re-index text** controls. Fresh installs start empty. |
+| **Learn** | 13 short modules (55 bite-size cards) and 17 examiner-report insights across Units 3 & 4, filtered to the active unit tab (with a quick switch for all modules). Each card has a quick check. |
+| **Practice** | Unit-scoped workspace grid: **Unit 4** highlights Flowchart builder, Test Plan lab, Python lab (mini IDE) and Exam questions (15 past-paper scenarios + generated papers); **Unit 3** highlights the four dedicated workspaces (PID, Gantt & cost, Checkpoint report, Sponsor email). Traps and Flashcards work across both units. Every check returns **1–10** with specific fixes and saves the attempt. |
+| **Post-exam review** | Grid per unit (your reviews with PDF thumbnails, progress, and an upload tile), scoped to the active unit tab with a **Both** toggle. Click a review → detail page with **Mistakes / Your paper / Add mistakes** tabs. Upload a past paper or marked script, or add mistakes manually. |
+| **Tutor** | Powered by the **Atlas Revision Guide** teaching skill (`backend/app/skills/revision-guide/SKILL.md`): teaches directly from confirmed files, general Inbox textbooks, built-in lessons and examiner insights with worked examples and one-question-at-a-time checks. Context-aware follow-up retrieval, BTEC acronym expansion, smart web fallback when local sources are insufficient, and strictly units-only when offline. Saves conversations. |
+| **Grades** | Units 3 & 4 (single-unit when opened from the active unit tab; both on bare `/grades`). Enter a reported total or a full breakdown (Unit 4: six activities; Unit 3: Part A/B); a saved total takes priority over an old breakdown until you save a changed breakdown. Live what-if sliders, partial-score states, boundaries and “where your marks are hiding” links. |
+| **Settings** | **Open setup**, Light/Dark/System theme, optional name (can be cleared), daily cap, pause today (local date), five editable exam session slots (undated until you add them), **AI & mode** (Offline/Online, provider, model, endpoint/plan, effort, API key, Save, Save and test, Remove key), library/storage paths and inbox scanner. |
 
 ### Keyboard shortcuts
 
@@ -337,8 +335,8 @@ Older profiles created with the original personal dataset keep their seeded revi
 - **ZIP archives** (including nested ZIPs, max depth 4), **whole folders**, and individual files via the Upload modal or setup assistant.
 - Or drop files/folders into the **bulk inbox**: `atlas/data/materials/` (its `inbox/` subfolder is scanned too), then press **Scan inbox**.
 - Limits: **5 GB total uploaded material**, **1 GB per upload request**; extracted storage guard, 4,000 entries per ZIP, 300 MB per ZIP entry.
-- Safety: path traversal (`../`), absolute paths and `__MACOSX` / `.DS_Store` / `._*` junk are skipped; encrypted entries are skipped and reported. Original uploads are copied into the managed library — source files in your folders are never moved or modified.
-- Duplicate content (SHA-256) is skipped and counted. A duplicate-only import is reported (“N duplicates skipped”) and completes cleanly.
+- Safety: path traversal (`../`), absolute paths and `__MACOSX` / `.DS_Store` / `._*` / `Thumbs.db` / `desktop.ini` / Microsoft Office `~$*` temp lock files are skipped; encrypted entries are skipped and reported. Original uploads are copied into the managed library — source files in your folders are never moved or modified.
+- Duplicate content (SHA-256) is checked both client-side before upload (`POST /api/library/check-hashes`) and server-side on ingestion; duplicates are skipped and counted, and empty duplicate-only packs are automatically cleaned up.
 
 ### Readable formats
 
@@ -356,7 +354,7 @@ Older profiles created with the original personal dataset keep their seeded revi
 | ZIP | Archive kept as a downloadable record; contents recursively extracted and indexed. Invalid archives are kept as downloadable files with a note. |
 | Other binaries | Inventoried, downloadable, no text preview. |
 
-Text is cleaned, truncated to 240k characters, chunked into ~1,300-character passages (up to 160 chunks per file) and indexed in SQLite for search and Tutor retrieval. A top-level archive with no unit signal of its own inherits the dominant unit of the files extracted from it.
+Text is cleaned, truncated to **1.2M characters**, chunked into ~1,300-character passages (**up to 750 chunks per file**) and indexed in SQLite for search and Tutor retrieval — with a one-click **Re-index text** button in Quick Look (`POST /api/library/files/{id}/reindex`) to upgrade older indices of large textbooks. Multi-unit textbooks and general IT references automatically stay in **Inbox (General)** so Tutor can retrieve them whether you filter by All, Unit 3 or Unit 4. Opening any ZIP in Quick Look shows the list of extracted files inside it (with clickable links and a **Filter Library to this ZIP** action). A top-level archive with no unit signal of its own inherits the dominant unit of the files extracted from it.
 
 ### Sorting — AI suggests, you confirm
 
@@ -365,7 +363,7 @@ Every uploaded file gets a suggested **Unit (Unit 3 / Unit 4 / Inbox) → Assign
 - Heuristics run immediately (filename, folder path and first part of the content). A generic `Marks.pdf` is no longer assumed to belong to Unit 4: explicit unit IDs (`Unit 3`, `U3`, `31770`, `Unit 4`, `U4`, `31771`) and score scales (`/66`, `/68`) decide; with no signal it waits in **Needs confirmation**.
 - **Setup assistant imports** use `kind=setup` packs. **Add to Unit 3 / Unit 4** forces that unit with full confidence. **Sort automatically** confirms only strong Unit 3/Unit 4 matches at **≥ 90% confidence**; uncertain files (including Inbox suggestions) stay pending and must be confirmed or sent to Inbox. Optional AI refinement of uncertain files runs only when the learner ticks the consent checkbox.
 - Regular Library uploads keep the manual review flow: new files sit in **Needs confirmation** until you press **Confirm into Unit …**, **Confirm all**, or edit the fields. With Online AI configured, **Finalize** can refine pending/inbox files per pack (strict JSON, validated server-side) and falls back silently to heuristics on any error.
-- **Folder view** groups the library by Unit → Assignment; **Flat** shows a plain list. Source packs are filter chips. Pending and inbox files are never auto-confirmed.
+- **Folder view** groups the library by Unit → Assignment (collapsible); **List view** shows a sortable 6-column table; a bottom **Path Bar** mirrors the current location. Source packs act as filter chips, and pending files are never auto-confirmed.
 
 ### Marks extraction
 
@@ -392,8 +390,10 @@ Only Units 3 and 4 are modelled, starting blank on a fresh installation.
 
 ## Tutor
 
-- Retrieval runs first over confirmed library chunks, lesson cards and examiner insights; sources are numbered `[S1]…` and shown as clickable chips.
-- If **Web** is on and the machine is online (and Atlas is in Online mode), Atlas searches the web (DuckDuckGo HTML → Bing HTML → Wikipedia API fallback; explicit URLs in your question are fetched directly, with Jina Reader as fallback) and adds `[W1]…` citations.
+- Powered by the **Atlas Revision Guide teaching skill** (`backend/app/skills/revision-guide/SKILL.md`): synthesises uploaded PDFs, textbooks, lessons and examiner insights internally and teaches directly — no defeatist *"Quick check first"* or file-inventory openers. Includes worked mini-examples, step-by-step write-up guides and one-question-at-a-time mastery checks.
+- **Retrieval & follow-ups:** searches confirmed library chunks, universal **Inbox** textbooks, lesson cards and examiner insights; sources are numbered `[S1]…` and shown as clickable chips (with a **General** badge on Inbox books). Short follow-ups (*"Break it down"*, *"What do I write up?"*) inherit the previous turn’s topic and unit so retrieval stays on target. Common BTEC acronyms (`PID`, `DFD`, `ERD`, `UAT`, `WBS`, `CPA`, `SDLC`, `BCS`, `KPI`, `SLA`, `MPP`) are expanded automatically for cleaner search results.
+- **Smart web fallback:** when **Web** is on, Atlas is in Online mode, and local sources are missing/weak (or you include an explicit URL / ask to search online), Atlas searches the web (DuckDuckGo HTML → Bing HTML → Wikipedia API fallback with BTEC acronym expansion; explicit URLs fetched directly, with Jina Reader fallback) and adds readable `[W1]…` title chips. Strong local matches skip unnecessary web calls.
+- **Token budget scaling:** scales output token limits (`2200` default/low, `4096` high, `6144` max) so reasoning models do not truncate the visible teaching reply.
 - In **Offline** mode it uses only your units and built-in lessons, tells you so, and makes no AI or web requests at all.
 - With a configured provider, the model receives the retrieved sources + recent chat and answers concisely with inline citations. If the provider errors, Tutor falls back to a source summary and shows the error badge — it never crashes the chat.
 - Without a key, Tutor returns a clearly labelled local source summary plus web results (if online).
@@ -456,22 +456,29 @@ atlas/
       review.py           post-exam review payload, papers, AI analysis, flowchart editor draft
       review_content.py   legacy seeded review cards and editable flowchart rebuild
       python_runner.py    cross-platform sandboxed Python execution + scenario grading
-      ai.py               AI runtime (DB settings/.env), config validation, offline/online, key scoping,
-                          provider requests, endpoint auto-switch, AI sorting, local RAG, web fallback
+      ai.py               AI runtime (DB settings/.env), Revision Guide skill loader, follow-up retrieval,
+                          BTEC acronym expansion, smart web fallback, key scoping, provider requests
+      skills/
+        revision-guide/
+          SKILL.md        Atlas Revision Guide active teaching skill loaded by Tutor
+      progress.py         persistent progress summaries, flashcard stats & auto-ticking plan tasks
       planner.py          grades (totals or breakdowns), countdowns, daily plan, streak
       config.py           .env loading, paths, preview overrides, limits
-    tests/                pytest suite (setup, providers, AI settings, graders, generators, review, progress, API)
+    tests/                pytest suite (setup, providers, AI settings, AI/skill, library, past papers,
+                          graders, generators, review, progress, API)
   frontend/               React 18 + TypeScript + Vite + Motion + CodeMirror 6 + PDF.js + lucide-react
     src/
+      unitContext.tsx     Unit 3 / Unit 4 tab state, URL auto-sync & route-aware switching
       setup/              Setup, Appearance, Backdrop, StarterFiles, MarksStep, marks.ts, types, setup.css
-      components/         Layout, ProviderForm + provider.css, UploadModal, PdfViewer, PdfThumb, PaperViewer,
-                          UploadReviewModal, ScenarioBrief, UI kit, toasts
-      pages/              Dashboard, Library, Learn, Lesson, Practice, ReviewHome, ReviewDetail, Tutor, Grades, Settings
+      components/         Layout, unit-tabs.css, ProviderForm + provider.css, UploadModal, PdfViewer,
+                          PdfThumb, PaperViewer, UploadReviewModal, ScenarioBrief, UI kit, toasts
+      pages/              Dashboard, Library + library.css, Learn, Lesson, Practice, ReviewHome, ReviewDetail,
+                          Tutor, Grades, Settings
       practice/           FlowchartLab (incl. review mode), TestPlanLab, PythonLab, Unit3Lab, ExamQuestionsLab,
                           TrapsLab, FlashcardsLab
       styles.css          design tokens + shell + dashboard + sidebar collapse + mode pill
       pages.css           page/lab/review/PDF/exam-question/settings styles + responsive rules
-    e2e/setup.spec.ts     Playwright tests for onboarding, marks, Settings and offline Tutor
+    e2e/                  Playwright specs (setup, unit-tabs, library, exam-bank, checklists, restore, undo, flowchart-scroll)
     playwright.config.ts  chromium desktop, webkit phone (dark), firefox compact (reduced motion)
   seed_assets/            bundled files used by the legacy/demo fixture (not copied on fresh installs)
   scripts/start.py        cross-platform launcher (+ --preview isolation)

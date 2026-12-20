@@ -141,3 +141,77 @@ def test_tutor_followup_inherits_context_and_scales_max_tokens(client, monkeypat
     assert all(s.get("unit_id") in (None, "unit3") for s in res["sources"]), res["sources"]
     assert "Never open with 'Quick check first'" in seen["messages"][-1]["content"]
     assert seen["messages"][0]["content"] == ai.SYSTEM_PROMPT
+
+
+def test_btec_acronym_expansion_and_wikipedia_query(monkeypatch):
+    expanded = ai._expand_btec_acronyms("What is expected of my PID?")
+    assert "Project Initiation Document" in expanded
+
+    captured_params = []
+
+    class FakeResp:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, params=None):
+            captured_params.append(params or {})
+            if params and params.get("list") == "search":
+                return FakeResp({
+                    "query": {
+                        "search": [{
+                            "title": "Project initiation documentation",
+                            "snippet": "A document describing project scope and objectives.",
+                        }]
+                    }
+                })
+            return FakeResp({"query": {"pages": {"1": {"extract": "A PID defines scope, deliverables, and governance."}}}})
+
+    monkeypatch.setattr(ai.httpx, "Client", FakeClient)
+    items = ai._web_wikipedia("BTEC Computing What is expected of my PID?", max_results=3)
+    assert items
+    assert items[0]["title"] == "Project initiation documentation"
+    first_search = next(p["srsearch"] for p in captured_params if p.get("list") == "search")
+    assert first_search.lower() == "project initiation documentation"
+
+
+def test_tutor_skips_web_on_strong_local_match_but_allows_explicit_url(client, monkeypatch):
+    monkeypatch.setattr(ai, "ai_configured", lambda: True)
+    monkeypatch.setattr(ai, "WEB_ENABLED", True)
+    web_calls = []
+    monkeypatch.setattr(ai, "web_search", lambda q, max_results=3: (web_calls.append(q) or ([], True)))
+    monkeypatch.setattr(ai, "chat_completion", lambda *args, **kwargs: "Here is how your PID works [S1].")
+
+    from app import db
+
+    with db.get_db() as conn:
+        # Turn 1 with strong built-in Unit 3 PID lesson/insight sources should skip web fallback
+        res = ai.tutor_reply(conn, "What is expected of my PID?", [], use_web=True, unit_filter="unit3")
+        assert res["used_ai"] is True
+        assert len(res["sources"]) >= 3
+        assert web_calls == [], f"Expected web search to be skipped on strong local match, got {web_calls}"
+
+        # Weak/unknown topic still calls web search with expanded acronyms
+        ai.tutor_reply(conn, "Explain xyzzyunknownterm123 with WBS", [], use_web=True, unit_filter="all")
+        assert len(web_calls) == 1
+        assert "Work Breakdown Structure" in web_calls[0]
+
+        # Explicit URL always triggers web_search with original URL intact
+        ai.tutor_reply(conn, "Summarise https://example.com/btec-pid for my PID", [], use_web=True, unit_filter="unit3")
+        assert len(web_calls) == 2
+        assert "https://example.com/btec-pid" in web_calls[1]

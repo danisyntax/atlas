@@ -676,6 +676,14 @@ def _insert_file(
     return file_id, None
 
 
+def _is_junk_filename(name: str) -> bool:
+    return (
+        name in (".DS_Store", "Thumbs.db", "desktop.ini")
+        or name.startswith("._")
+        or name.startswith("~$")
+    )
+
+
 def _clean_zip_member(member: str) -> str | None:
     member = member.replace("\\", "/")
     if not member or member.endswith("/"):
@@ -685,7 +693,7 @@ def _clean_zip_member(member: str) -> str | None:
         return None
     if any(p == ".." for p in parts):
         return None
-    if parts[0] == "__MACOSX" or parts[-1] == ".DS_Store" or parts[-1].startswith("._") or parts[-1] == "Thumbs.db":
+    if parts[0] == "__MACOSX" or _is_junk_filename(parts[-1]):
         return None
     if member.startswith("/") or re.match(r"^[A-Za-z]:", member):
         return None
@@ -1067,7 +1075,7 @@ def ingest_local_path(conn: sqlite3.Connection, path: Path, rel_path: str = "", 
                 continue
             if any(part in ("__MACOSX", ".git", "node_modules") for part in child.parts):
                 continue
-            if child.name == ".DS_Store" or child.name.startswith("._"):
+            if _is_junk_filename(child.name):
                 continue
             sub_rel = str(child.relative_to(path)).replace("\\", "/")
             full_rel = posixpath.join(rel_path, sub_rel) if rel_path else sub_rel
@@ -1109,7 +1117,7 @@ def seed_library(conn: sqlite3.Connection) -> dict[str, int]:
     existing_hashes = {row["sha256"] for row in conn.execute("SELECT sha256 FROM files").fetchall()}
     budget = {"remaining": MAX_EXTRACTED_BYTES}
     for path in sorted(SEED_ASSETS_DIR.iterdir()):
-        if not path.is_file() or path.name.startswith("."):
+        if not path.is_file() or path.name.startswith(".") or _is_junk_filename(path.name):
             continue
         exists = conn.execute("SELECT id FROM source_packs WHERE name=? AND kind='seed'", (path.name,)).fetchone()
         if exists:
@@ -1144,13 +1152,13 @@ def scan_inbox(conn: sqlite3.Connection) -> dict[str, Any]:
     errors: list[str] = []
     candidates: list[tuple[str, Path]] = []
     for path in sorted(MATERIALS_DIR.iterdir()):
-        if path.name.startswith(".") or path.name == "inbox":
+        if path.name.startswith(".") or path.name == "inbox" or _is_junk_filename(path.name):
             continue
         candidates.append((path.name, path))
     inbox_dir = MATERIALS_DIR / "inbox"
     if inbox_dir.exists():
         for path in sorted(inbox_dir.iterdir()):
-            if not path.name.startswith("."):
+            if not path.name.startswith(".") and not _is_junk_filename(path.name):
                 candidates.append((f"inbox/{path.name}", path))
     for key, path in candidates:
         try:
@@ -1180,7 +1188,7 @@ def scan_inbox(conn: sqlite3.Connection) -> dict[str, Any]:
                 for child in sorted(path.rglob("*")):
                     if not child.is_file():
                         continue
-                    if any(part in ("__MACOSX", ".git") for part in child.parts) or child.name == ".DS_Store" or child.name.startswith("._"):
+                    if any(part in ("__MACOSX", ".git") for part in child.parts) or _is_junk_filename(child.name):
                         continue
                     data = child.read_bytes()
                     rel = str(child.relative_to(MATERIALS_DIR.parent)).replace("\\", "/") if top_level else "materials/inbox/" + str(child.relative_to(inbox_dir)).replace("\\", "/")

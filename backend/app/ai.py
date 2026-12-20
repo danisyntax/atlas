@@ -237,6 +237,44 @@ def _is_followup_message(message: str) -> bool:
     return len(_tokens(message)) < 4
 
 
+_BTEC_ACRONYM_MAP: dict[str, str] = {
+    "PID": "Project Initiation Document",
+    "DFD": "Data Flow Diagram",
+    "ERD": "Entity Relationship Diagram",
+    "UAT": "User Acceptance Testing",
+    "WBS": "Work Breakdown Structure",
+    "CPA": "Critical Path Analysis",
+    "SDLC": "Software Development Life Cycle",
+    "BCS": "BCS flowchart symbols",
+    "KPI": "Key Performance Indicators",
+    "KPIs": "Key Performance Indicators",
+    "SLA": "Service Level Agreement",
+    "SLAs": "Service Level Agreement",
+    "MPP": "Microsoft Project",
+}
+_BTEC_ACRONYM_RE = re.compile(
+    r"\b(" + "|".join(sorted(_BTEC_ACRONYM_MAP, key=len, reverse=True)) + r")\b",
+    re.I,
+)
+
+
+def _expand_btec_acronyms(text: str) -> str:
+    """Append full BTEC terms when a query uses common Computing acronyms."""
+    raw = (text or "").strip()
+    if not raw:
+        return raw
+    low = raw.lower()
+    expansions: list[str] = []
+    lookup = {k.lower(): v for k, v in _BTEC_ACRONYM_MAP.items()}
+    for m in _BTEC_ACRONYM_RE.finditer(raw):
+        phrase = lookup.get(m.group(1).lower(), "")
+        if phrase and phrase.lower() not in low and phrase not in expansions:
+            expansions.append(phrase)
+    if not expansions:
+        return raw
+    return f"{raw} {' '.join(expansions)}"
+
+
 def _retrieval_query_and_unit(
     message: str,
     history: list[dict[str, str]],
@@ -270,6 +308,7 @@ def _retrieval_query_and_unit(
                 effective_unit = "unit3"
             elif has_u4 and not has_u3:
                 effective_unit = "unit4"
+    search_query = _expand_btec_acronyms(search_query)
     return search_query, effective_unit, allow_web
 
 STOPWORDS = {
@@ -761,25 +800,37 @@ def _fetch_page_text(url: str) -> tuple[str, str]:
 
 def _web_wikipedia(query: str, max_results: int) -> list[dict[str, Any]]:
     """Keyless fallback using Wikipedia's API with a descriptive user agent."""
+    expanded = _expand_btec_acronyms(query)
     cleaned = re.sub(
         r"\b(what|do|does|did|say|says|about|explain|tell|me|how|why|the|a|an|btec|computing|unit\s*[34]|examiner|examiners|report|reports|mark scheme|please|simply|like|starting|from|scratch|give|recap|bcs|exam|style|revision)\b",
-        " ", query, flags=re.I,
+        " ", expanded, flags=re.I,
     )
     cleaned = re.sub(r"[^A-Za-z0-9\s\-]", " ", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip() or query
+    cleaned = re.sub(r"\s+", " ", cleaned).strip() or expanded
     # Common BTEC jargon → encyclopaedia-friendly terms
-    replacements = {"smart objective": "SMART criteria", "smart objectives": "SMART criteria", "pid": "project management", "checkpoint report": "project management", "sponsor email": "project management", "test plan": "test plan", "test plans": "test plan"}
     low = cleaned.lower()
-    for k, v in replacements.items():
-        if k == low:
-            cleaned = v
+    phrase_map = (
+        (r"\bproject initiation document(?:ation)?\b|\bpid\b", "Project initiation documentation"),
+        (r"\bsmart objectives?\b", "SMART criteria"),
+        (r"\bcheckpoint reports?\b|\bsponsor emails?\b", "Project management"),
+        (r"\btest plans?\b", "Test plan"),
+    )
+    for pattern, target in phrase_map:
+        if re.search(pattern, low):
+            cleaned = target
             break
-    if "smart objective" in low:
-        cleaned = "SMART criteria"
-    filler = {"write", "and", "or", "with", "for", "in", "on", "to", "of", "my", "your", "use", "using", "work", "works", "step", "steps", "guide", "difference", "between", "vs", "should", "could", "would", "make", "makes", "good", "strong", "top", "band", "marks", "mark", "answer", "question", "help", "need", "want", "know", "can", "i", "am", "is", "are", "it", "its", "that", "this", "they", "them", "their", "an", "as", "at", "by", "be", "we", "our", "you", "if", "so", "not", "no"}
+    filler = {
+        "write", "and", "or", "with", "for", "in", "on", "to", "of", "my", "your", "use", "using", "work", "works",
+        "step", "steps", "guide", "difference", "between", "vs", "should", "could", "would", "make", "makes",
+        "good", "strong", "top", "band", "marks", "mark", "answer", "question", "help", "need", "want", "know",
+        "can", "i", "am", "is", "are", "it", "its", "that", "this", "they", "them", "their", "an", "as", "at",
+        "by", "be", "we", "our", "you", "if", "so", "not", "no",
+        "expected", "expect", "include", "included", "section", "sections", "writeup", "writing", "structure",
+        "template", "distinction", "merit", "pass", "example", "examples",
+    }
     tokens = [t for t in cleaned.split() if len(t) > 2 and t.lower() not in filler]
     candidates: list[str] = []
-    for cand in [" ".join(tokens), " ".join(tokens[:2]), " ".join(tokens[:1]), cleaned]:
+    for cand in [cleaned if cleaned != expanded else "", " ".join(tokens), " ".join(tokens[:2]), " ".join(tokens[:1]), cleaned]:
         if cand and cand not in candidates:
             candidates.append(cand)
     hits: list[dict[str, Any]] = []
@@ -945,6 +996,40 @@ def _local_answer(conn: sqlite3.Connection, message: str, local_sources: list[di
     return "\n".join(lines).strip()
 
 
+_EXPLICIT_WEB_RE = re.compile(
+    r"https?://|\b(?:search the web|look online|web search|browse|website|official site|latest|news)\b",
+    re.I,
+)
+
+
+def _has_strong_local_sources(sources: list[dict[str, Any]], message: str = "") -> bool:
+    if len(sources) < 3:
+        return False
+    top_score = sources[0].get("_score", 0)
+    combined = sum(s.get("_score", 0) for s in sources[:3])
+    if top_score < 6 and combined < 14:
+        return False
+    if not message:
+        return True
+    haystack = " ".join(f"{s.get('title', '')} {s.get('content', '')}" for s in sources[:3]).lower()
+    raw_terms = list(dict.fromkeys(_tokens(message)))
+    if not raw_terms:
+        return True
+    lookup = {k.lower(): v.lower() for k, v in _BTEC_ACRONYM_MAP.items()}
+    hits = 0
+    for term in raw_terms:
+        if re.search(r"\b" + re.escape(term) + r"\b", haystack):
+            hits += 1
+        elif term in lookup and lookup[term] in haystack:
+            hits += 1
+    needed = max(1, (len(raw_terms) + 1) // 2)
+    return hits >= needed
+
+
+def _wants_explicit_web(message: str) -> bool:
+    return bool(_EXPLICIT_WEB_RE.search(message or ""))
+
+
 def tutor_reply(
     conn: sqlite3.Connection,
     message: str,
@@ -959,8 +1044,17 @@ def tutor_reply(
     web_results: list[dict[str, Any]] = []
     online = not offline_mode
     web_requested = bool(use_web and WEB_ENABLED and not offline_mode)
-    if web_requested and (should_try_web or not local_sources):
-        web_query = f"BTEC Computing {search_query[:180]}" if "btec" not in search_query.lower() else search_query[:180]
+    run_web = web_requested and (
+        _wants_explicit_web(message)
+        or not ai_configured()
+        or (should_try_web and not _has_strong_local_sources(local_sources, message))
+    )
+    if run_web:
+        if "http://" in message or "https://" in message:
+            web_query = message
+        else:
+            expanded_web = _expand_btec_acronyms(search_query)
+            web_query = f"BTEC Computing {expanded_web[:180]}" if "btec" not in expanded_web.lower() else expanded_web[:180]
         web_results, online = web_search(web_query, max_results=3)
 
     # Build citations returned to the UI

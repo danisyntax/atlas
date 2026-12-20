@@ -25,7 +25,10 @@ export default function Tutor() {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState(searchParams.get('q') || '')
-  const [unitFilter, setUnitFilter] = useState<'all' | 'unit4' | 'unit3'>('all')
+  const [unitFilter, setUnitFilter] = useState<'all' | 'unit4' | 'unit3'>(() => {
+    const u = searchParams.get('unit')
+    return u === 'unit3' || u === 'unit4' ? u : 'all'
+  })
   const [useWeb, setUseWeb] = useState(true)
   const [sending, setSending] = useState(false)
   const [aiInfo, setAiInfo] = useState<any | null>(null)
@@ -60,6 +63,10 @@ export default function Tutor() {
     if (q) {
       setInput(q)
       window.setTimeout(() => inputRef.current?.focus(), 120)
+    }
+    const u = searchParams.get('unit')
+    if (u === 'unit3' || u === 'unit4' || u === 'all') {
+      setUnitFilter(u)
     }
   }, [searchParams])
 
@@ -237,7 +244,7 @@ export default function Tutor() {
                     {m.pending ? (
                       <div className="msg-typing">
                         <span className="typing-dots"><i /><i /><i /></span>
-                        {useWeb ? 'Checking your sources and the web…' : 'Checking your sources…'}
+                        {useWeb && !offlineMode ? 'Checking your sources and the web…' : 'Checking your sources…'}
                       </div>
                     ) : (
                       <>
@@ -246,8 +253,8 @@ export default function Tutor() {
                           <div className="msg-sources">
                             <span className="msg-sources-label">Sources</span>
                             {m.sources.map((s) => s.kind === 'web' ? (
-                              <a key={s.id} className="source-chip web" href={s.url} target="_blank" rel="noreferrer" title={s.snippet || s.title}>
-                                <Globe size={12} /> <b>{s.id}</b> {s.locator || s.title}
+                              <a key={s.id} className="source-chip web" href={s.url} target="_blank" rel="noreferrer" title={`${s.title} (${s.locator})${s.snippet ? ' — ' + s.snippet : ''}`}>
+                                <Globe size={12} /> <b>{s.id}</b> {s.title ? (s.title.length > 44 ? s.title.slice(0, 43) + '…' : s.title) : s.locator}
                               </a>
                             ) : (
                               <button key={s.id} className="source-chip" onClick={() => goSource(s)} title={s.locator}>
@@ -292,7 +299,7 @@ export default function Tutor() {
               </button>
             </div>
             <div className="tutor-composer-foot">
-              <span>Enter to send · Shift+Enter for a new line · {useWeb ? 'web fallback allowed' : 'your units only'}</span>
+              <span>Enter to send · Shift+Enter for a new line · {useWeb && !offlineMode ? 'web fallback allowed' : 'your units only'}</span>
               <span>Check citations — AI can make mistakes.</span>
             </div>
           </div>

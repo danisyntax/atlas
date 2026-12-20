@@ -1366,7 +1366,7 @@ TUTOR_SUGGESTIONS = {
     "unit4": [
         "Explain BCS flowchart symbols like I'm starting from scratch.",
         "What do examiners say loses marks in test plans?",
-        "Why did my original solar quote code print two quotes?",
+        "Walk me through writing a validated Python quote program step by step.",
         "Give me a 5-minute recap of how to evaluate my code.",
     ],
     "unit3": [

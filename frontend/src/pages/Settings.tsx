@@ -17,6 +17,11 @@ const THEMES: { key: ThemePref; label: string; desc: string; icon: React.Compone
   { key: 'system', label: 'System', desc: 'Follows your device', icon: Monitor },
 ]
 
+const localToday = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export default function Settings() {
   const { toast } = useToast()
   const navigate = useNavigate()
@@ -53,7 +58,7 @@ export default function Settings() {
 
   const saveName = async () => {
     setSavingName(true)
-    try { const d = await patch('/settings', { user_name: name }); setData(d); setName(d.user_name); toast('Name saved') }
+    try { const d = await patch('/settings', { user_name: name }); setData(d); setName(d.user_name); toast(name.trim() ? 'Name saved' : 'Name cleared') }
     catch (e: any) { toast(e.message || 'Could not save', 'error') } finally { setSavingName(false) }
   }
 
@@ -86,7 +91,7 @@ export default function Settings() {
   }
 
   const togglePauseToday = async () => {
-    const today = new Date().toISOString().slice(0, 10)
+    const today = localToday()
     try {
       const r = await post('/plan/pause', { date: today, paused: !pausedDates.includes(today) })
       const d = await get('/settings')
@@ -100,7 +105,7 @@ export default function Settings() {
   if (error) return <div className="page"><div className="card"><ErrorState message={error} onRetry={load} /></div></div>
   if (!data) return <div className="page"><div className="card card-pad"><div className="empty-state"><Spinner size={22} /><p>Loading settings…</p></div></div></div>
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localToday()
   const isPausedToday = pausedDates.includes(today)
   const storage = data.storage
   const ai = data.ai
@@ -140,7 +145,7 @@ export default function Settings() {
             <div className="card-header"><h2 className="card-title"><User /> Your name</h2></div>
             <div className="settings-inline">
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" maxLength={40} />
-              <button className="btn btn-primary" onClick={saveName} disabled={savingName || !name.trim() || name.trim() === data.user_name}>{savingName ? <Loader2 className="spin" /> : <Save />} Save</button>
+              <button className="btn btn-primary" onClick={saveName} disabled={savingName || name.trim() === (data.user_name || '')}>{savingName ? <Loader2 className="spin" /> : <Save />} Save</button>
             </div>
           </section>
 
@@ -217,7 +222,7 @@ export default function Settings() {
 
           <section className="card card-pad about-card">
             <div className="brand-mark" style={{ width: 42, height: 42, borderRadius: 13 }}>
-              <svg viewBox="0 0 24 24" fill="none"><path d="M12 3.2 4.2 20.2h3.5l1.5-3.6h5.6l1.5 3.6h3.5L12 3.2Zm-1.7 10.5L12 9.6l1.7 4.1h-3.4Z" fill="currentColor" /><circle cx="18.6" cy="5.6" r="2.1" fill="currentColor" opacity=".65" /></svg>
+              <img src="/atlas-icon-v2.png" alt="" />
             </div>
             <div>
               <strong>Atlas · v{data.version}</strong>
