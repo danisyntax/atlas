@@ -388,7 +388,7 @@ U4_STRONG = [
     "unit 4", "unit4", "u4", "31771", "software design and development", "software design & development",
     "flowchart", "pseudocode", "psuedocode", "test plan", "testplan", "solar", "quotation", "roof",
     "activity 1", "activity1", "activity 2", "activity2", "activity 3", "activity3", "activity 4",
-    "activity4", "activity 5", "activity5", "marks.pdf", "examiner report", "panel", "inverter",
+    "activity4", "activity 5", "activity5", "examiner report", "panel", "inverter",
     "bcs", "evaluation", "quotation.txt",
 ]
 
@@ -459,13 +459,17 @@ def heuristic_classify(name: str, rel_path: str, ext: str, text: str) -> dict[st
     s3, hits3 = score(U3_STRONG)
     s4, hits4 = score(U4_STRONG)
 
-    # Special cases
-    if name_l.startswith("marks") and ext == "pdf":
-        return {
-            "unit_id": "unit4", "assignment": "Marks & feedback", "topic": "Marks breakdown",
-            "doc_type": "Marks report", "confidence": 0.99,
-            "sort_reason": "Filename 'Marks.pdf' + mark-scheme content.",
-        }
+    # A generic "Marks.pdf" may belong to either unit. Prefer explicit unit IDs
+    # and scoring scales over the weaker topic hints, including in extracted text.
+    signals = re.sub(r"[_-]+", " ", f"{both_l} {text_l}")
+    strong3 = re.search(r"\b(?:unit\s*3|u3|31770h?)\b|\b\d{1,2}\s*/\s*66\b", signals)
+    strong4 = re.search(r"\b(?:unit\s*4|u4|31771h?)\b|\b\d{1,2}\s*/\s*68\b", signals)
+    if strong3 and not strong4:
+        s3 = max(s3, s4 + 10)
+        hits3.append(strong3[0])
+    if strong4 and not strong3:
+        s4 = max(s4, s3 + 10)
+        hits4.append(strong4[0])
     if ext in ("mpp", "xml") and ("gantt" in both_l or "project" in text_l[:500] or "task" in text_l[:2000]):
         s3 += 4
 
@@ -480,6 +484,8 @@ def heuristic_classify(name: str, rel_path: str, ext: str, text: str) -> dict[st
     unit = "unit3" if s3 > s4 else "unit4" if s4 > s3 else ("unit3" if "unit 3" in both_l or "u3" in both_l or "31770" in both_l else "unit4")
     margin = abs(s3 - s4)
     conf = 0.55 + min(0.35, margin * 0.04 + (0.08 if max(s3, s4) >= 8 else 0))
+    if strong3 and strong4:
+        conf = min(conf, 0.6)
     hits = hits3 if unit == "unit3" else hits4
     assignment = "Unit 3 materials"
     topic = "General"
@@ -537,6 +543,8 @@ def heuristic_classify(name: str, rel_path: str, ext: str, text: str) -> dict[st
         else:
             assignment, topic = "Unit 3 materials", "General"
 
+    if re.search(r"\b(?:marks?|results?|grades?)\b", name_l.replace("_", " ")):
+        assignment, topic, doc_type = "Marks & feedback", "Marks breakdown", "Marks report"
     if ext == "zip":
         doc_type = "Archive"
     hit_text = ", ".join(dict.fromkeys(hits))[:120]

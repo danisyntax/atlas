@@ -33,7 +33,7 @@ DB_PATH = DATA_DIR / "atlas.db"
 LIBRARY_DIR = DATA_DIR / "library"
 MATERIALS_DIR = DATA_DIR / "materials"
 SEED_ASSETS_DIR = Path(os.environ.get("ATLAS_SEED_ASSETS", str(ATLAS_DIR / "seed_assets"))).expanduser().resolve()
-FRONTEND_DIST = ATLAS_DIR / "frontend" / "dist"
+FRONTEND_DIST = Path(os.environ.get("ATLAS_FRONTEND_DIST", ATLAS_DIR / "frontend" / "dist")).expanduser().resolve()
 
 OPENCODE_API_KEY = os.environ.get("OPENCODE_API_KEY", "").strip()
 # OpenCode has two billing endpoints with the same key format:

@@ -2,18 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -d backend/.venv ]; then
-  echo "→ Installing backend dependencies…"
-  (cd backend && uv sync)
+if [ -x backend/.venv/bin/python ]; then
+  exec backend/.venv/bin/python scripts/start.py "$@"
 fi
-
-if [ ! -f frontend/dist/index.html ]; then
-  echo "→ Building frontend…"
-  (cd frontend && { [ -d node_modules ] || npm install; } && npm run build)
-fi
-
-HOST="${ATLAS_HOST:-127.0.0.1}"
-PORT="${PORT:-8000}"
-echo "Atlas → http://${HOST}:${PORT}"
-cd backend
-exec .venv/bin/uvicorn app.main:app --host "$HOST" --port "$PORT"
+exec uv run --no-project --python 3.12 scripts/start.py "$@"

@@ -5,58 +5,137 @@
   </picture>
 </h1>
 
-A clean, Apple-inspired, single-user learning hub for **Pearson BTEC Level 3 National in Computing**:
+A clean, Apple-inspired, local-first learning hub for **Pearson BTEC Level 3 National in Computing**:
 
 - **Unit 4 — Software Design and Development Project (31771H)** · 68 marks
 - **Unit 3 — Planning and Management of Computing Projects (31770H)** · 66 marks
 
-Atlas is a “modded NotebookLM” built for one job: turn your notes, mocks, examiner reports and old lessons into a focused 17-day revision system — without walls of reading.
+Atlas turns your notes, mocks, examiner reports and lessons into a focused revision workspace — without walls of reading. A first-run setup assistant personalises the app, sorts starter files into Units 3 and 4, extracts marks from your reports and connects the AI provider of your choice (or runs fully offline). Everything is stored locally in a single data folder.
 
-> **Current state:** running locally on this Mac at **http://127.0.0.1:8000** while the server is up. Everything is stored in `atlas/data/`; nothing is sent to a third party except when you switch on AI/web features.
+> **Current state:** the original profile keeps running locally at **http://127.0.0.1:8000** from `atlas/data/`. The onboarding work lives on the `devbranch` and can be tried in an isolated preview at **http://127.0.0.1:8001** (`./scripts/start.sh --preview`), which uses `.atlas-preview/` for both its build and its database. Nothing is sent to a third party except when you switch on AI or web features with your own credentials.
 
-> **Agent handoff (`[Deepseek]`):** If you are an AI agent picking up work here, read **[`../HANDOFF.md`](../HANDOFF.md)** first. It holds the current verified state, what has been done, run/test instructions, open items and the change log (tagged `[Deepseek]`). After every change, update the handoff, tag your entry with your own agent name, and refer to `HANDOFF.md` in your reply.
+> **Agent handoff (`[OpenCode]`):** If you are an AI agent picking up work here, read **[`../HANDOFF.md`](../HANDOFF.md)** and **[`../setupHandoff.md`](../setupHandoff.md)** first. They hold the current verified state, branch information, run/test instructions, open items and the change log (tagged with the agent name). After every change, update the handoffs and tag your entry with your own agent name.
 
 ---
 
 ## Quick start
 
+**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.0.1](https://github.com/danisyntax/atlas/releases/tag/v1.0.1) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.0.1/atlas-v1.0.1-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.0.1/SHA256SUMS.txt)). Both [`main`](https://github.com/danisyntax/atlas/tree/main) and [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch) include all v1.0.1 fixes.
+
+**Requirements:** Python 3.12 with [uv](https://docs.astral.sh/uv/), plus Node.js 20+ / npm to build the interface. The launcher installs missing Python and frontend dependencies on its first run.
+
+**Upgrading an existing checkout?** Run `npm ci` in `frontend/` to install the versions in the updated lockfile, then start Atlas from the repository root. Your profile and Library stay in the data folder.
+
 ```bash
-cd /path/to/atlas   # from your local clone
+cd /path/to/atlas
 
-# 1. Optional — add your OpenCode API key
-#    Either on the Atlas website: Settings → AI & mode → paste key → Save
-#    Or copy .env.example to .env, set OPENCODE_API_KEY=oc_sk_..., restart.
-
-# 2. Start
+# macOS / Linux
 ./scripts/start.sh
+
+# macOS / Linux / Windows (cross-platform launcher)
+uv run --no-project --python 3.12 scripts/start.py
 ```
 
-Open **http://127.0.0.1:8000**.
+Open **http://127.0.0.1:8000**. On a brand-new data folder Atlas opens the **setup assistant**: no name, marks, exam dates, files or AI key are pre-filled, and the app starts in **Offline** mode. Everything can be changed later in **Settings** (or by reopening the assistant with **Settings → Open setup** or `/setup`).
 
-`scripts/start.sh` installs missing dependencies, builds the frontend if needed, and starts the backend serving the built UI. For live development use `./scripts/dev.sh` (Vite on `:5173`, API on `:8000`).
+### Safe isolated preview
 
-### Offline / Online mode, model & effort
+Use preview mode to try the app, testing or onboarding changes without touching your real profile on port 8000:
 
-Atlas has two explicit modes, switched from the **top-bar pill** or **Settings → AI & mode**:
+```bash
+./scripts/start.sh --preview
+# or on any platform:
+uv run --no-project --python 3.12 scripts/start.py --preview
+```
 
-- **Offline** — no AI calls and no web requests at all. Tutor becomes a local source summariser, library sorting uses smart rules, and every lab, PDF viewer, review card and generator still works.
-- **Online** — uses your OpenCode API key for AI Tutor answers, AI file sorting, script analysis and full AI feedback, plus optional web fallback. With no key saved, Online still works as a local summariser with web fallback.
+- Listens on **http://127.0.0.1:8001** (loopback only) and keeps its build and data in `.atlas-preview/dist` and `.atlas-preview/data`.
+- Rebuilds the interface by default; pass `--no-build` to reuse `.atlas-preview/dist`.
+- Clears `OPENCODE_API_KEY` for the preview process so a key in `.env` is never used by the preview.
+- Use `--port 8002` (etc.) to choose another port, or `--port` on a normal launch.
 
-Everything is editable on the website — **Settings → AI & mode**:
+`scripts/start.py` creates `backend/.venv` from `backend/uv.lock` when missing (`uv sync --frozen --no-install-project`), runs `npm ci` when `frontend/node_modules/vite` is absent, builds the frontend, and launches `uvicorn` from `backend/app`. On macOS/Linux `scripts/start.sh` simply execs the local venv Python (or `uv run … scripts/start.py` when the venv is absent). For live development use `./scripts/dev.sh` (Vite on `:5173`, API on `:8000`; macOS/Linux shell).
 
-- Paste / replace / remove your **OpenCode API key** (password field; stored only in local SQLite, masked as `oc_••••5678` in every API response, never returned to the browser).
-- Pick the **model**. The default is **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`), with presets for `deepseek-v4.1-flash-fast` and `glm-5.3`, plus a custom model ID field.
-- Pick the **reasoning effort**: **Default** (omitted), **Low**, **High** or **Max** — sent as `reasoning_effort` on the Chat Completions request (`low` / `high` / `max` are the levels DeepSeek V4.1 Flash 1214 accepts).
-- **OpenCode plan / endpoint:** choose **Go subscription** (default, `https://opencode.ai/inference/go/openai/v1`), **API balance** (`https://opencode.ai/inference/openai/v1`, pay-as-you-go credits) or **Custom**. The same key format works on both OpenCode endpoints but they bill differently.
-- **Test connection** saves the fields on screen, sends a tiny `OK` prompt with the selected model and effort, and reports the reply or exact error. If OpenCode rejects the request with a billing/entitlement mismatch (`402` “billed from your balance, not your Go subscription”, `403` “OpenCode Go subscription required”, etc.), Atlas automatically retries the other official endpoint, persists the one that worked, and tells you it switched. Normal chat calls use the same auto-fallback.
-- Requests to `opencode.ai` send the stable `x-opencode-session: atlas-study-hub` header and an `AtlasStudyHub/1.0` User-Agent, as OpenCode Go asks non-TUI clients to do.
+---
 
-`.env` still works as a fallback (`OPENCODE_API_KEY`, `OPENCODE_MODEL`, `OPENCODE_BASE_URL`; default `OPENCODE_BASE_URL` is now the Go endpoint, with optional `OPENCODE_GO_BASE_URL` / `OPENCODE_API_BASE_URL`); a key saved in Settings overrides it. DeepSeek V4.1 Flash 1214 accepts text + image input and supports `reasoning_effort`; Atlas also echoes stored `reasoning_content` on earlier assistant turns because OpenCode's gateway requires it for multi-turn chat.
+## First-run setup assistant
 
-- **Without a key**, Atlas still works fully offline: deterministic local grading, PDF viewer, generator, review tools, lessons, plan and grades.
-- Live AI status appears in the **top-bar pill**, **Tutor**, **Post-exam review → Add mistakes** and **Settings**.
+A centred, rounded macOS-style window over an illustrated alpine backdrop, with a small progress bar, animated horizontal step transitions, keyboard focus management and reduced-motion support. All four steps are verified in light/dark and at desktop, tablet, phone and 320 px widths.
 
-The **sidebar can be minimised** to a 78 px icon rail with the button beside the Atlas breadcrumb; the preference is remembered across reloads. On phones/tablets the sidebar stays a slide-out drawer.
+1. **Welcome to Atlas** — optional name (“What should Atlas call you?”), and **Light / Dark / System** appearance with live previews. Saved on **Next**; the dashboard greeting adapts when a name is set and stays neutral when it is blank.
+2. **Choose how to study** — **Offline** (no AI or web requests at all) or **Online** with a provider, model, plan/endpoint, reasoning effort and API key, plus **Save and test**. The same form is used in **Settings → AI & mode**. Inline validation scrolls to and focuses the field that needs attention; switching provider or endpoint clears any typed or saved key so a secret never follows you to another host.
+3. **Bring your files** — **Add to Unit 3**, **Add to Unit 4** or **Sort a mix of files automatically** (files, folders and ZIPs; drag-and-drop works too). Files are uploaded and indexed immediately. Heuristic sorting auto-confirms only strong matches (≥ 90% confidence, Unit 3 or Unit 4); uncertain files appear under **Confirm N files** with their confidence score and need an explicit destination (Unit 3, Unit 4 or Inbox) before continuing. On separate AI setups an unchecked consent box enables sharing names and short excerpts with AI for uncertain files. Pending prompts auto-scroll into view and a status strip above the footer explains why **Next** is disabled.
+4. **Add your marks** — enter a unit total or individual marks. A single high-confidence total or complete breakdown can fill an empty unit. Review the filename, confidence and scores before finishing. Partial reports require **Use marks** and update only the fields they contain. Check the remaining scores, which stay visible and editable. **Finish** saves marks and adds the starter files to your Library in one transaction once all pending files have a destination.
+
+Opening a breakdown preserves your reported total, even when older marks add up to a different number. Edit a component to use the breakdown, or choose **Use total** to keep a single number. Back and Next keep your drafts. A zero counts as a mark. Clearing a reported total restores any available breakdown, and the form shows what will be used.
+
+Opening the assistant from **Settings → Open setup** keeps existing data: profile and theme are prefilled, existing marks are never replaced unless you edit them, and the close button restores the previously saved appearance. A desktop browser keeps its own appearance choice; a new browser starts from the saved default.
+
+---
+
+## Offline / Online mode, providers & credentials
+
+Atlas has two explicit modes, switched from the **top-bar pill** or the provider form:
+
+- **Offline** — no AI calls and no web requests at all. Tutor becomes a local source summariser, library sorting uses smart rules, review analysis explains that it is switched off, and every lab, PDF viewer, review card, generator and progress tracker still works. Study progress is stored identically in both modes.
+- **Online** — uses the configured provider and key for AI Tutor answers, optional AI file sorting, script analysis and review feedback, plus optional web fallback in Tutor (DuckDuckGo → Bing → Wikipedia, or explicit URLs). Online without a key (Offline-keyless providers aside) still summarises local sources and allows web fallback when `ATLAS_WEB_ENABLED=1`.
+
+### Supported providers
+
+Choose a provider in the setup assistant or **Settings → AI & mode**. Each preset fills the endpoint and protocol; **Other model…** lets you type any model ID the service supports.
+
+| Provider | Default endpoint | API format | Starter models |
+|---|---|---|---|
+| **OpenCode** | `https://opencode.ai/inference/go/openai/v1` (Go) or `https://opencode.ai/inference/openai/v1` (API balance) | Chat Completions, or Responses for `gpt-*` / `codex` models | `deepseek-v4.1-flash` (DeepSeek V4.1 Flash 1214), `deepseek-v4.1-flash-fast` (DeepSeek V4.1 Flash 1214 Fast), `glm-5.3`, `gpt-5.3-codex`, `gpt-6.2-sol` |
+| **OpenAI / Codex** | `https://api.openai.com/v1` | Responses | `gpt-6-luna`, `gpt-6.2-sol`, `gpt-5.3-codex` |
+| **DeepSeek** | `https://api.deepseek.com` | Chat Completions | `deepseek-flash`, `deepseek-v4-pro` |
+| **Z.ai / GLM** | `https://api.z.ai/api/paas/v4` | Chat Completions | `glm-5.4`, `glm-5.3` |
+| **Google Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai` | Chat Completions (OpenAI-compatible) | `gemini-helium` |
+| **Ollama (local)** | `http://localhost:11434/v1` (editable) | Chat Completions | `qwen3:8b`, `gpt-oss:20b`; API key optional |
+| **Custom API** | Your URL (editable) | Chat Completions, Responses or **Custom JSON** | Your model ID; API key optional |
+
+Model catalogs change; the starter lists are editable starting points, not availability guarantees. Only the OpenCode provider has been exercised live in this workspace (Test connection with DeepSeek V4.1 Flash 1214 at High effort on the Go endpoint). The other presets and Custom JSON are covered by automated tests with mocked HTTP and a real round trip to a local stub server — no paid provider accounts were contacted.
+
+**Reasoning effort** — **Model default** (omitted), **Low**, **High** or **Max**. It is sent as `reasoning_effort` on Chat Completions requests (`max` is mapped to `xhigh` in the Responses API). The selector is shown for OpenCode, OpenAI and Custom (Chat/Responses).
+
+**OpenCode plan auto-detection** — Go subscription and API balance share the same key format but bill differently. If OpenCode rejects a request with a billing/entitlement mismatch (HTTP 402/403), Atlas retries the other official endpoint once, remembers the endpoint that worked and explains the switch. Requests to `opencode.ai` send the stable `x-opencode-session: atlas-study-hub` header and an `AtlasStudyHub/1.0` User-Agent. Selecting a `gpt-*` model on OpenCode suggests the API-balance endpoint automatically.
+
+**How credentials are handled**
+
+- Keys are stored **only in your local SQLite database** (`settings` table, plaintext — protect the `data/` folder) or supplied through `.env` for OpenCode. They are masked in every API response (`oc_••••5678`, or `••••` for very short values) and never sent back to the browser.
+- A saved key is scoped to its provider **and** endpoint. The only exception is the two official `https://opencode.ai/…` OpenCode endpoints, which share the key. Switching provider or changing a Custom/Ollama/OpenCode endpoint clears the saved key unless you paste a new one in the same save; changing the host of a typed-but-unsaved key clears the field with a notice.
+- Upstream error bodies are never returned to the browser (some providers echo credentials in error details); Atlas reports the HTTP status with a short hint instead. Redirects are not followed on AI requests.
+- **Save and test** saves the selected provider and sends a short test prompt. The result appears in the same form. Your unsaved name, study limit and exam schedule stay in place.
+- AI providers receive the prompts and the document excerpts that Atlas includes for the chosen feature (Tutor sources, uncertain setup files when opted in, uploaded paper text for review analysis).
+
+### Custom API JSON format
+
+For **Custom API → Custom JSON**, Atlas sends exactly what you describe:
+
+```json
+{
+  "body": {
+    "model": "$model",
+    "messages": "$messages",
+    "max_tokens": "$max_tokens",
+    "temperature": "$temperature"
+  },
+  "response_path": "choices.0.message.content",
+  "key_header": "Authorization",
+  "key_prefix": "Bearer "
+}
+```
+
+- `body` (object, max 16 KB serialised) must contain `$messages` (a whole chat-message array) or `$prompt` (a plain-text transcript). Optional placeholders: `$model`, `$max_tokens`, `$temperature`. Other values are sent as written.
+- `response_path` is a dotted path to the reply text; numeric segments index arrays (e.g. `result.0.answer`).
+- `key_header` is one of `Authorization`, `X-API-Key`, `api-key`, `x-goog-api-key`; `key_prefix` is `Bearer `, `Token ` or empty. Leave the key blank for unauthenticated endpoints.
+- Template keys that look like secrets (`api_key`, `authorization`, `token`, `secret`, `password`, …) are rejected because the template is shown in Settings — put credentials in the API key field.
+- Endpoint URLs must be `http://` or `https://` without embedded credentials, query strings or fragments.
+
+### `.env` fallback
+
+`.env` (ignored by git) is optional. For OpenCode it can provide `OPENCODE_API_KEY`, `OPENCODE_MODEL` (default `deepseek-v4.1-flash`), `OPENCODE_BASE_URL` (default Go endpoint) and optional `OPENCODE_GO_BASE_URL` / `OPENCODE_API_BASE_URL`. Values saved in Settings override `.env`; the environment key is only used for the OpenCode provider pointed at an official `opencode.ai` endpoint. Other providers are configured in the app only. See `.env.example` for every variable (`ATLAS_DATA_DIR`, `ATLAS_HOST`, `PORT`, `ATLAS_MAX_GB`, `ATLAS_WEB_ENABLED`, `ATLAS_FRONTEND_DIST`).
+
+The **sidebar can be minimised** to a 78 px icon rail with the button beside the Atlas breadcrumb; the preference is remembered across reloads. On phones/tablets the sidebar becomes a slide-out drawer.
 
 ---
 
@@ -64,39 +143,46 @@ The **sidebar can be minimised** to a 78 px icon rail with the button beside the
 
 | Page | What it does |
 |---|---|
-| **Dashboard** | Next exam session with live countdown, today’s ≤60 minute plan, streak, module progress, a **Study log** (flashcards rated today, lessons completed, checks saved, traps mastered + the latest logged actions, marked “Saved locally”), Unit 3/4 grade cards, continue-learning, recent practice and library. Matching plan tasks tick automatically when you finish the lesson, rate enough flashcards, answer enough traps or pass a check. |
-| **Library** | Upload files, folders and ZIP archives; recursive extraction; parsed previews; AI/smart suggestions into **Unit → Assignment → Topic**, which you confirm or edit. Folder view groups everything by unit and assignment. **PDFs open in a built-in PDF.js viewer** (page navigation, zoom, fit-width, rotate, keyboard arrows, download) with an **Extracted text** tab. |
-| **Learn** | 13 short modules (55 bite-size cards) and 17 examiner-report insights, built from the June 2026 Unit 4 examiner report and Pearson Unit 3 examiner reports. Flowcharts and test plans are the priority. Each card has a quick check. |
-| **Practice** | Starts with a simple **grid of labs** (plus quick-recall tiles), then opens one tool at a time with a compact tab bar and an **All practice** back button. Seven tools: **Flowchart builder**, **Test Plan lab**, **Python lab (mini IDE)**, **Unit 3 workspaces**, **Exam questions** (clean sheets + infinite generated papers), **Examiner traps**, **Flashcards**. Every check returns **1–10** with specific fixes and saves the attempt. |
-| **Post-exam review** | Starts with a **visual grid of questions/exams per unit** (PDF thumbnails of your real papers, progress, upload tile), not a stats dashboard. Click a review → detail page with **Mistakes / Your paper / Add mistakes** tabs. Seeded cards are written directly to you (“What you did”) from your real files, and the **Activity 1 flowchart opens in the Flowchart builder as an editable draft** with its mistakes highlighted. |
+| **Dashboard** | Personalised greeting (or neutral when no name is set), next exam session with live countdown (or an **Add exam dates** prompt when none are scheduled), today’s ≤ 60 minute plan, streak, module progress, a **Study log**, Unit 3/4 grade cards (empty states until marks are added), continue-learning, recent practice and library. Matching plan tasks tick automatically. |
+| **Library** | Upload files, folders and ZIP archives; recursive extraction; parsed previews; AI/smart suggestions into **Unit → Assignment → Topic**, which you confirm or edit. Folder view groups everything by unit and assignment. **PDFs open in a built-in PDF.js viewer** with an **Extracted text** tab. Fresh installs start empty; your own uploads populate it. |
+| **Learn** | 13 short modules (55 bite-size cards) and 17 examiner-report insights on Units 3 & 4. Flowcharts and test plans are the priority. Each card has a quick check. |
+| **Practice** | Starts with a simple **grid of labs** (plus quick-recall tiles), then opens one tool at a time with a compact tab bar and an **All practice** back button. Seven tools: **Flowchart builder**, **Test Plan lab**, **Python lab (mini IDE)**, **Unit 3 workspaces**, **Exam questions** (clean sheets + generated papers from a Unit 4 past-paper bank), **Examiner traps**, **Flashcards**. Every check returns **1–10** with specific fixes and saves the attempt. |
+| **Post-exam review** | Starts with a **grid per unit** (your reviews with PDF thumbnails, progress, and an upload tile). Click a review → detail page with **Mistakes / Your paper / Add mistakes** tabs. Upload a past paper or marked script, or add mistakes manually. |
 | **Tutor** | Source-grounded chat across your confirmed library files, built-in lessons and examiner insights. Web fallback when online; strictly units-only when offline. Saves conversations. |
-| **Grades** | Units 3 & 4 only. Unit 4 baseline 24/68 with component breakdown and live what-if sliders; Unit 3 Part A/B entry with live projection; boundaries; “where your marks are hiding” links. |
-| **Settings** | Light / Dark / System theme, name, daily cap, pause today, editable exam sessions, **AI & mode** (offline/online, API key, model, effort, test connection), storage paths, inbox scanner. |
+| **Grades** | Units 3 & 4 only. Enter a reported total or a full breakdown (Unit 4: six activities; Unit 3: Part A/B); a saved total takes priority over an old breakdown until you save a changed breakdown. Live what-if sliders, partial-score states, boundaries and “where your marks are hiding” links. |
+| **Settings** | **Open setup**, Light/Dark/System theme, name, daily cap, pause today, five editable exam session slots (undated until you add them), **AI & mode** (Offline/Online, provider, model, endpoint/plan, effort, API key, Save, Save and test, Remove key), library/storage paths and inbox scanner. |
 
-### The five fixed exam sessions (seeded, editable in Settings)
+### Keyboard shortcuts
 
-| Assessment | Date (2027) | Time | Room |
-|---|---|---|---|
-| Unit 4 · Session 1 | Tue 5 Jan | 13:15–15:15 | P314 |
-| Unit 4 · Session 2 | Wed 6 Jan | 09:30–11:30 | P308A |
-| Unit 4 · Session 3 | Thu 7 Jan | 09:30–11:30 | P308A |
-| Unit 3 · Part A | Tue 12 Jan | 13:15–16:15 | P314 |
-| Unit 3 · Part B | Thu 14 Jan | 09:30–11:30 | P308A |
+- **Undo / Redo everywhere:** `⌘Z` / `⇧⌘Z` on Apple devices and `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) on Windows/Linux. Both primary modifiers are accepted (never together), so external keyboards and cross-device habits work. Typing bursts are grouped into one undo step and Redo replays them; the managed history covers every text field and textarea — Tutor composer, test-plan cells, Unit 3 workspaces, flowchart labels, grades, settings, provider/setup forms, search boxes — and keeps React-controlled drafts in sync. Browser/touch “Undo” actions from the text menu use the same history.
+- **Python editor:** CodeMirror keeps its own history with the same chords (`⌘Z`/`⇧⌘Z` on Apple, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` elsewhere).
+- **Flowchart builder:** the same shortcuts undo and redo graph edits — adding, connecting, moving, deleting, relabelling and resetting shapes/connections — without touching pan or zoom. Label typing is grouped per editing burst.
+- **Per-device hints:** shortcut labels in the UI are generated for the current device (`⌘K` / `⌘↵ check` on Apple devices, `Ctrl+K` / `Ctrl+↵ check` on Windows/Linux), and the command palette toggle is `⌘K` / `Ctrl+K`.
 
-> The timetable screenshot’s “Proposed Sessions” column showed 2026 while the exam windows were 2027; Atlas seeds the sessions as **2027**. If your college changes a date or room, edit it in **Settings → Exam sessions**.
+### Exam sessions
+
+Fresh installations seed five **editable, undated** slots that match the usual BTEC Unit 3 & 4 structure:
+
+| Slot | Default start–end | Date / room |
+|---|---|---|
+| Unit 4 · Session 1 | 13:15–15:15 | blank |
+| Unit 4 · Session 2 | 09:30–11:30 | blank |
+| Unit 4 · Session 3 | 09:30–11:30 | blank |
+| Unit 3 · Part A | 13:15–16:15 | blank |
+| Unit 3 · Part B | 09:30–11:30 | blank |
+
+Add the dates and rooms you know in **Settings → Exam sessions** (or via the dashboard prompt). Blank dates stay hidden from countdowns, the sidebar and the plan phase logic. Ending time must be after the start time. Existing installations keep whatever dates they already had.
 
 ### Daily plan
 
-- Hard-capped at **60 minutes/day** (changeable between 15 and 60 in Settings).
-- **Before Unit 4 week:** 60% Unit 4 / 40% Unit 3 (~55 min across five short tasks).
-- **During Unit 4 week:** focused Unit 4 recap only.
-- **After Unit 4 until Unit 3 Part A/B:** 100% Unit 3.
+- Hard-capped at **60 minutes/day** (adjustable between 15 and 60 in Settings).
+- Outside dated exam sessions the plan mixes ~60% Unit 4 / 40% Unit 3; around dated Unit 4 sessions it focuses on Unit 4 recap, and between Unit 4 and Unit 3 sessions on Unit 3. Without dates it simply builds a balanced Units 3 & 4 plan.
 - Miss a day or pause today? Nothing piles up — the plan is generated fresh per day.
 - Tasks tick off and feed your streak; every check, lesson completion and flashcard review also counts.
 
 ---
 
-## Clean exam questions & infinite generated scenarios
+## Clean exam questions & generated past-paper scenarios
 
 ### Exam questions tab
 
@@ -104,55 +190,62 @@ Practice → **Exam questions** replaces walls of text with a clean exam sheet:
 
 - **Context** in one short paragraph.
 - **Key facts in bold** as separate scannable cards (limits, validation rules, formula, edge cases).
-- **Band data** in four at-a-glance cards (band, panels, max power, install fee, total, worked example).
+- **Band data** in at-a-glance cards when a scenario has bands.
 - **What the examiner asks** as numbered tasks with mark badges.
 - **Mark scheme & examiner notes** collapsed in a `<details>` panel until opened.
 - Curated questions cover Unit 4 Activities 1, 3, 4 and 5 and Unit 3 Parts A and B; the side list switches between them without reloading.
 
 The same `ScenarioBrief` component renders the brief inside the Flowchart, Test Plan and Python labs — collapsed behind **Show brief & key facts** so the interactive workspace stays above the fold.
 
-### Generate your own scenarios
+### Generated exam papers from the Unit 4 past-paper bank
 
-**Generate new exam paper** (or **New scenario** inside Flowchart builder, Test Plan lab and Python lab) calls `POST /api/practice/generate`. Each call builds a consistent, fresh scenario with:
+**Generate new exam paper** (or **New scenario** inside Flowchart builder, Test Plan lab and Python lab) calls `POST /api/practice/generate`. Instead of always making another solar-panel quote, it rotates fairly through a bank of **15 Unit 4 scenarios** (least-used topic next, never repeating the previous one):
 
-- a new company/product, roof-length and roof-width limits (e.g. 4–14 m, 3–6 m),
-- four new contiguous-ish area bands with computed achievable examples and a real gap for the “No matching band” path,
-- new panel counts, max power outputs, panel price, inverter price and two installation fees,
-- pre-computed exact expected totals for every band,
-- a paired **Unit 3 project scenario** (client, system, budget, go-live date, users, team absence, second Part B issue, success criteria).
+- **Solar Quotation** — the original generated variant with fresh limits, bands, panel counts, power outputs and prices.
+- **Real past-paper topics:** Currency Exchange (Jan 2019), Pizza Calculator (Jun 2019), Property Agency Commission (Jan 2020), Student Test Results (Jan 2021), Lawn Work (Jan 2022), Password Rating (Jun 2022), Supercar Hire (Jan 2023), Parcel Calculator (Jun 2023), Computer Games Scores (Jan 2024), Mobile Phone Price (Jun 2024), Username Password Generator (Jan 2025), Race Times (Jun 2018), Primary Maths Quiz (Jun 2025) and Typing Speed (Jan 2026).
 
-One generated bundle creates **four linked practice artifacts** that share the same numbers:
+Each generated paper includes a Unit 4 brief with real scenario data/rules, five Activity 1–5 tasks and mark scheme notes, plus a linked **Unit 3 project scenario** (client, system, budget, go-live date, users, team absence, second Part B issue, success criteria).
 
-1. Flowchart scenario — the flowchart grader reads limits, bands, powers and prices from the scenario, not hardcoded solar values.
-2. Test-plan scenario — the test-plan grader recomputes band totals, limits and boundaries from the scenario.
-3. Python scenario — input/output tests, sample examples and static checks are generated from the same numbers; reference solutions achieve 10/10 across random seeds.
-4. Unit 3 scenario — clean exam sheet for PID/Gantt/checkpoint/email practice.
+**New papers are checked every time.** `GET /api/practice/exam` and `POST /api/practice/generate` scan the Library database and `data/materials` inbox, so a past-paper ZIP/PDF uploaded through Library or dropped into the bulk inbox is picked up on the next page load/generation without restarting. Known papers confirm their built-in topic/series; a genuinely new paper becomes an **Unseen past paper** scenario with its extracted brief facts and its own key. The Exam questions tab shows the detected paper count, all available topics and a **Check papers** button.
 
-Generated scenarios persist in SQLite (latest 30 per kind, latest 3 shown as chips per lab plus the seeded ones, and latest 6 bundles in Exam questions) so you can revisit them across restarts. `pytest` covers 8–20 random seeds end-to-end for all three auto-graded labs.
+**Linked labs:**
+
+1. **Flowchart builder** — topic-specific rubric checks inputs, validation, calculations, outputs and BCS structure against the scenario brief.
+2. **Test Plan lab** — topic-specific case checks for normal, abnormal, boundary and bad-data tests, plus specificity and coverage scoring.
+3. **Python lab** — runnable input/output tests, sample examples and static checks for every topic except Primary Maths Quiz and Typing Speed (where random questions/timing do not suit deterministic auto-tests); a reference solution scores 10/10 for each supported topic.
+4. **Unit 3 scenario** — clean exam sheet for PID/Gantt/checkpoint/email practice.
+
+Generated scenarios persist in SQLite (latest 30 per kind; latest 3 shown as chips per lab, latest 6 bundles in Exam questions) so you can revisit them across restarts. The `pytest` suite covers generation of every template, rotation through all 15 topics, unseen-paper detection, and reference grading.
 
 ## The labs (and how scoring works)
 
 All practice checks are deterministic, run locally, save to SQLite, and return a **score out of 10** plus checks with exact fixes. Nothing is graded on a curve.
 
+### Accidental clears & restore
+
+- **Unit 3 workspaces, Test plan and Python lab:** pressing **Clear** / **Reset starter** keeps a per-scenario backup of what was replaced. A **Restore cleared work** (or **Restore previous code**) button appears next to the action, survives a page reload, and brings the draft (and any feedback shown with it) back with one click; the small × dismisses the backup. Restoring puts the draft back in local auto-save.
+- **Flowchart builder:** resetting the canvas or the review draft is recorded in the flowchart undo history — press `⌘Z` / `Ctrl+Z` (the confirmation toast shows your device’s shortcut) to restore it.
+- **Checklist layout:** result checklists are designed to wrap long labels and fix hints inside their cards; the Unit 3 sticky results rail scrolls internally with full-height cards (no overlapping checklist/history cards), and the flowchart Result/Checks panels scroll their own content. Covered by the Playwright layout suite at desktop, phone and compact widths.
+
 ### Python lab (mini IDE)
 
-A CodeMirror 6 editor with Python syntax highlighting, line numbers, a console, stdin box and attempt history. Five scenarios build from the skills in your own Unit 4 submission:
+A CodeMirror 6 editor with Python syntax highlighting, line numbers, a console, stdin box and attempt history. Five scenarios build from the skills in the Unit 4 specification:
 
 1. **Hello, solar customer** — input/print basics.
 2. **Validate roof length (5–15 m)** — `while`, `try/except ValueError`, range checks.
 3. **Roof area → panels, power & price** — single `if/elif` chain, formatting, the exact totals (£5,060 / £5,840 / £8,520 / £9,300).
 4. **Full solar quote** — validation for length & width, one band, itemised quote, append to `quotation.txt`. The checker runs **two separate executions in the same folder** to prove the second quote is appended, not overwritten.
-5. **Debug the broken quote** — your real bugs: prompt outside loop, no `ValueError`, separate `if`s causing duplicate quotes.
+5. **Debug the broken quote** — prompt outside loop, no `ValueError` handling, separate `if`s causing duplicate quotes.
 
 Checks combine hidden/sample I/O tests (stdout matches, exact quote counts, forbidden output, files created with correct content) with static AST/regex checks (loop, exception handling, `elif`, append mode, informative comments, prompt inside loop). Reference solutions are tested at **10/10**; starters score **1–3/10**.
 
-`Run` executes `solution.py` in an isolated temp folder with a 3-second timeout, minimal environment and no access to your API key. `Check my work` runs the scenario tests. Every attempt saves the code and feedback so you can reload it.
+`Run` executes `solution.py` in an isolated temp folder with a 3-second timeout, minimal environment and no access to your API key. `Check my work` runs the scenario tests. Every attempt saves the code and feedback so you can reload it. The runner is cross-platform (it passes the Windows system directory and disables `start_new_session` on Windows).
 
 ### Progress logging & persistence
 
 Every meaningful action is written straight to SQLite (`PRAGMA synchronous=FULL`, WAL) and is independent of Offline/Online mode:
 
-- **Lessons** — answering a quick check and pressing **Next/Finish** saves immediately with a retry (up to 3 attempts) and a visible **Saving… / Saved / Not saved — retry** indicator. `cards_done` means *cards finished*, so resuming opens the next card (previously it skipped a card on reload). A completed module reopens on its completion screen, and completion never moves backwards.
+- **Lessons** — answering a quick check and pressing **Next/Finish** saves immediately with a retry (up to 3 attempts) and a visible **Saving… / Saved / Not saved — retry** indicator. `cards_done` means *cards finished*, so resuming opens the next card. A completed module reopens on its completion screen, and completion never moves backwards.
 - **Flashcards** — every rating is stored in `flashcard_reviews` immediately (`today` and `saved` counters persist across reloads), and the deck keeps the next-due state. The header shows `due · new · scheduled` and `rated today · saved`.
 - **Daily plan** — ticks are stored in `plan_completions`. They tick **automatically** when you:
   - finish the day’s `/learn/...` module,
@@ -160,24 +253,25 @@ Every meaningful action is written straight to SQLite (`PRAGMA synchronous=FULL`
   - get a matching **Check my work** at 6+ (8+ for Python / `py-full`), or
   - answer 3 correct traps in the matching unit.
   Manual circle toggles still work, and nothing double-ticks.
-- **Study log** — `/api/progress` returns persistent counters (lessons, cards, flashcards today/total, attempts, avg score, traps mastered, plan ticks) and the latest 15 activity entries; the Dashboard renders the same data. Lesson completions, flashcard ratings (showing the card front + rating), trap answers, check attempts, plan ticks, reviews and tutor questions are all logged with date, unit and timestamp.
-- **Tests never touch your real data** — pytest runs in a temporary `ATLAS_DATA_DIR`, and no app code clears progress tables on seed/restart. (Lesson progress and plan ticks survive `init_db` re-seeding; covered by `test_progress.py`.)
+- **Study log** — `/api/progress` returns persistent counters (lessons, cards, flashcards today/total, attempts, avg score, traps mastered, plan ticks) and the latest 15 activity entries; the Dashboard renders the same data.
+- **Tests never touch your real data** — pytest runs in a temporary `ATLAS_DATA_DIR`, Playwright spawns disposable servers with temporary databases, and preview mode uses `.atlas-preview/data`. No app code clears progress tables on seed/restart.
 
 ### Flowchart builder — fullscreen endless sheet
 
-The flowchart now behaves like a Visio-style sheet instead of a boxed canvas:
+The flowchart behaves like a Visio-style sheet instead of a boxed canvas:
 
 - **The sheet fills the workspace** below the compact Practice toolbar (about 1140 × 800 px at 1440 × 950) and has no right-hand sidebar. **Fullscreen** uses the browser Fullscreen API (falling back to a fixed overlay) for a true 100 vw × 100 vh sheet; **Esc** exits.
 - **Endless pan & zoom** — drag any empty part of the sheet to pan (or hold Space / middle-mouse); two-finger scroll pans; **Ctrl/⌘ + scroll** zooms at the pointer; the zoom pill has −, %, +, **Fit** and clicking the % resets to 100%. Node coordinates are no longer clamped to a 980 × 660 box.
+- **Scroll where the pointer is** — wheeling over any floating overlay (the Result checklist, Checks, Brief, Inspector, scenario palette or action bars) scrolls that panel/toolbar under the pointer instead of panning the sheet behind it; panel scrolling is contained (reaching an end never hands the wheel to the canvas or page) and supports touch panning. Wheeling over the open sheet still pans it, and Ctrl/⌘+scroll zooms there.
 - **Everything else is a floating overlay** — no layout pushing:
   - top-left: scenario picker (opens scenarios + **New scenario**) and the shape palette; in review mode a compact review pill with **Review** back and reset;
   - top-right: **Brief**, **Checks** (live count), **Result** (saved score), **History**, **Inspect**, primary **Check my work**, and fullscreen;
   - right slide-over panel for Brief / Scenarios / Inspector / Checks / Result / History (glass, closes with X or Esc);
   - bottom-centre **quick edit pill** when a shape or line is selected (edit label inline, Yes/No/Blank for edges, link, inspect, delete);
   - bottom-right zoom controls; bottom-left hint.
-- **All existing behaviour kept:** pointer-driven BCS shapes, port-drag or **Link to…** connections, decision exits auto-labelled Yes/No (no third exit), live checks, rubric scoring, attempt history, drafts auto-saved per scenario/review, generated scenarios, and **Review mode** (focus shapes highlighted, selected and centred).
-- **Check my work** now also auto-ticks the matching daily-plan task on a 6+ score and dispatches `atlas:progress-updated`.
-- **Review mode:** opening the Activity 1 review draft loads the 25-shape rebuild, highlights the 3 shapes for the chosen mistake, centres the camera at 88% (78% on phones) and selects the first; the result panel shows 4/10 with **Back to review**.
+- **All existing behaviour kept:** pointer-driven BCS shapes (start/end pills, process, decision, input/output, document, database, connector), 4-side attachment ports, port-drag or **Link to…** connections, orthogonal rounded routing, decision exits auto-labelled Yes/No (no third exit), live checks, rubric scoring, attempt history, drafts auto-saved per scenario/review, generated scenarios, and **Review mode** (focus shapes highlighted, selected and centred).
+- **Check my work** also auto-ticks the matching daily-plan task on a 6+ score and dispatches `atlas:progress-updated`.
+- **Legacy sample review:** profiles that already contain the built-in `rev-u4-flowchart` review can open its 25-shape editable draft with highlighted focus shapes; fresh installations have no seeded reviews.
 
 ### Test Plan lab
 
@@ -192,7 +286,7 @@ Editable table (`Normal / Abnormal / Extreme`, purpose, test data, expected, act
 
 ### Unit 3 workspaces
 
-Four guided workspaces matching the real mark allocations:
+Four guided workspaces matching the mark allocations:
 
 - **Project Initiation Document** (22 marks): business case, SMART objectives, scope in/out, concrete deliverables, constraints with justification, scenario-specific risks with matrix + contingency, stakeholders & communication plan.
 - **Gantt, resource & cost plan** (14 marks): 8+ dated tasks, lifecycle ordering with testing before go-live, resource allocated on every task, milestones, labour costs with hours × rate, hardware/software/training/contingency, and arithmetic check that itemised costs add to the TOTAL line.
@@ -208,53 +302,31 @@ Four guided workspaces matching the real mark allocations:
 
 ## Post-exam review
 
-Sidebar → **Post-exam review** (`/review`) is now a calm, question-first workflow rather than a second dashboard.
+Sidebar → **Post-exam review** (`/review`) is a calm, question-first workflow rather than a second dashboard.
 
 ### Landing grid → detail page with tabs
 
-- **`/review`** is a grid per unit (Unit 4 · 31771H and Unit 3 · 31770H). Each reviewed question is a visual tile with a **real PDF thumbnail rendered by PDF.js** (fallback icon for non-PDFs), title, `x/y fixed`, marks at stake and a progress line. A dashed tile lets you upload a paper/script for that unit. Below is a thumbnail grid of **Past papers, scripts & examiner reports** grouped as before; every tile opens in the built-in viewer.
+- **`/review`** is a grid per unit (Unit 4 · 31771H and Unit 3 · 31770H). Each review is a visual tile with a **PDF thumbnail rendered by PDF.js** (fallback icon for non-PDFs), title, `x/y fixed`, marks at stake and a progress line. A dashed tile lets you upload a paper/script for that unit. Below is a thumbnail grid of **Past papers, scripts & examiner reports** from your library.
 - **`/review/:id`** is a focused detail page with three tabs:
-  - **Mistakes** — a callout to fix the real flowchart (for the flowchart review), a status filter, and clean collapsible cards.
+  - **Mistakes** — status filter, clean collapsible cards written directly to you (“What you did → Why it cost marks → How to fix it”), with practice routes and relearn links.
   - **Your paper** — the PDF (or image/text fallback) opens **inline** in the PDF viewer, with download/new-tab actions.
-  - **Add mistakes** — AI analysis card + the manual mistake form (hidden behind a toggle).
+  - **Add mistakes** — AI analysis card + the manual mistake form.
 - Legacy `/review?review=rev-…` links redirect to the detail route.
-
-### Seeded from your actual Unit 4 exam — in second person
-
-The five flowchart cards are rebuilt from your real Activity 1 PDF and written directly to you (“You wrote…”, “Your diamond reads…”):
-
-1. **Validation messages** — your length diamond reads `Number and 3 <= length <= 15 m?` and the No exit outputs “Enter a number from 3 to 15”; the brief allows **5–15 m**, so 3 m and 4 m roofs pass.
-2. **Retry loops & dead ends** — both validation error outputs have no outgoing arrow, so invalid entries are never re-asked; “No matching band” also dead-ends.
-3. **Connectors & clarity** — four columns start with ovals (“Enter customer details”, “Calculations for roof”, “Produce quote”) and finish with “RETURN” ovals; ovals are terminators, not connectors.
-4. **Validation logic** — “Number and 3 <= length <= 15 m?” mixes data-type and range checks, so `abc` and `20` share the same message.
-5. **Presence checks** — name and address go straight to the quote with no empty-input check.
-
-Total marks targeted: **3.0** — exactly the 3 marks lost on Activity 1 (`7/10`, Band 2). The **Full exam (24/68 Near Pass)** review has five more second-person cards quoting your actual pseudocode, test plan, code, testing output and evaluation (41 marks targeted).
-
-### Edit your real wrong flowchart in the editor
-
-`GET /api/review/rev-u4-flowchart/editor` returns a 25-shape, 27-connection rebuild of your submitted flowchart — same mistakes: 3–15 length check and message, dead-end error outputs, mixed number/range diamonds, oval “connectors”, and no presence checks. Open it via **Open in Flowchart builder**, **Edit my flowchart**, or **Fix in flowchart editor** on any card:
-
-- The lab switches into **Review mode**: a banner (“Your submitted Activity 1 flowchart · 7/10 · Band 2 · rebuilt from your PDF”), **Back to review** and **Reset to my submission**.
-- Opening from a card highlights its matching shapes (`focus-target`) and scrolls the canvas to them (e.g. the error outputs for “Retry loops & dead ends”).
-- Your edits auto-save under `atlas:flow:review:rev-u4-flowchart`; **Reset to my submission** restores the original flawed draft.
-- **Check my work** runs the real scenario rubric. The unedited draft scores **4/10** (“dead ends” fails the structure check, length validation is partial, retry loops fail). Fixing the length limit to 5–15 and adding arrows from the error outputs back to the matching inputs takes it to **10/10** (covered by `pytest` and browser-tested to 4/10).
-- Mistakes created by AI/manual entry do not have an editor draft and simply link to their chosen practice route.
 
 ### Upload your own past exams or marked scripts
 
-**Upload paper or script** accepts PDF, DOCX, PPTX, images, TXT, ZIP and more. The file is copied into Library, confirmed under **Post-exam review**, attached to a new review and shown under **Post-exam review uploads**; duplicates are reused via SHA-256. Uploading from a unit opens that upload as a new review; removing an uploaded review keeps the file in Library. Existing Library files can be linked via `POST /api/review/link`.
+**Upload paper or script** accepts PDF, DOCX, PPTX, images, TXT, ZIP and more. The file is copied into Library, confirmed under **Post-exam review**, attached to a new review and shown under **Post-exam review uploads**; duplicates are reused via SHA-256. Uploading from a unit opens that upload as a new review; removing an uploaded review keeps the file in Library. Existing Library files can be linked via `POST /api/review/link`. Unreadable or image-only files are stored gracefully — analysis asks for notes or a text-readable script, and manual mistakes always work.
 
 ### AI analysis + manual review
 
-- **Add mistakes → Read my paper with AI**: with Online mode and a key, Atlas sends the uploaded text + notes to DeepSeek V4.1 Flash 1214 at your chosen effort and asks for up to 6 strict-JSON mistake cards **written in the second person**, quoting evidence. Routes/lesson IDs are sanitised server-side; failures fall back gracefully.
-- **Offline mode** shows a clear note and an **AI settings** button; **Online without a key** explains how to add one. Manual mistake cards and all seeded content work fully either way.
-- Each card shows **What you did → Why it cost marks → How to fix it** (collapsible cards; all start collapsed so the list is scannable). For the flowchart review, every card has **Fix in flowchart editor** plus a related practice route and **Relearn module**; other reviews show their practice route. Status buttons switch **Not fixed → Practising → Fixed**, updating `x of y fixed`, marks recovered, and the study streak. Uploaded reviews have **Remove review**.
+- **Add mistakes → Read my paper with AI**: with Online mode and a configured provider, Atlas sends the uploaded text + notes with your chosen model and effort and asks for up to 6 strict-JSON mistake cards **written in the second person**, quoting evidence. Routes/lesson IDs are sanitised server-side; failures fall back gracefully.
+- **Offline mode** shows a clear note and an **AI settings** button; **Online without a key** explains how to add one. Manual mistake cards work either way.
+- Each card shows **What you did → Why it cost marks → How to fix it** (collapsible; starts collapsed). Status buttons switch **Not fixed → Practising → Fixed**, updating `x of y fixed`, marks recovered, and the study streak. Uploaded reviews have **Remove review**.
 - **Manual mistake form**: what you did, topic, marks lost, severity, linked practice, exact evidence, why marks were lost and how to fix it.
 
-### Uploaded Unit 3 pack
+### Existing profiles and the sample dataset
 
-Your uploaded `OneDrive_4_12-19-2026.zip` pack (Unit 3 Revision Guide, Main Student book, Pearson sample marked learner work) is kept in Library, indexed for Tutor and search, and was not touched by tests/cleanup.
+Older profiles created with the original personal dataset keep their seeded reviews, marks, submissions and library untouched. Fresh installations start with no reviews, no marks and no files; all of that comes from your own uploads and entries. `atlas/seed_assets/` remains in the repository for the legacy/demo regression fixture (`init_db(run_library_seed=True)` in tests) and is not copied into a new installation.
 
 ---
 
@@ -262,17 +334,17 @@ Your uploaded `OneDrive_4_12-19-2026.zip` pack (Unit 3 Revision Guide, Main Stud
 
 ### Supported inputs
 
-- **ZIP archives** (including nested ZIPs, max depth 4), **whole folders**, and individual files via the Upload modal.
+- **ZIP archives** (including nested ZIPs, max depth 4), **whole folders**, and individual files via the Upload modal or setup assistant.
 - Or drop files/folders into the **bulk inbox**: `atlas/data/materials/` (its `inbox/` subfolder is scanned too), then press **Scan inbox**.
 - Limits: **5 GB total uploaded material**, **1 GB per upload request**; extracted storage guard, 4,000 entries per ZIP, 300 MB per ZIP entry.
 - Safety: path traversal (`../`), absolute paths and `__MACOSX` / `.DS_Store` / `._*` junk are skipped; encrypted entries are skipped and reported. Original uploads are copied into the managed library — source files in your folders are never moved or modified.
-- Duplicate content (SHA-256) is skipped and counted.
+- Duplicate content (SHA-256) is skipped and counted. A duplicate-only import is reported (“N duplicates skipped”) and completes cleanly.
 
 ### Readable formats
 
 | Format | How it is read |
 |---|---|
-| PDF | Text extraction per page via `pypdf`. Scanned/image-only PDFs are flagged and stored for download (no OCR bundled). |
+| PDF | Text extraction per page via `pypdf`. Scanned/image-only or corrupt PDFs are stored for download with a parse note (no OCR bundled). |
 | DOCX | Paragraphs + tables via `python-docx`. |
 | PPTX | Slide shapes, tables and speaker notes via `python-pptx`. |
 | XLSX / XLSM | Sheet values via `openpyxl` (capped for very large workbooks). |
@@ -281,7 +353,7 @@ Your uploaded `OneDrive_4_12-19-2026.zip` pack (Unit 3 Revision Guide, Main Stud
 | XML | MS Project XML parsed into a structured task/resource list; other XML stripped to text. |
 | MPP | Best-effort readable extract of task/resource strings (Microsoft Project binary format has no simple cross-platform reader). Export as XML for full structure. |
 | Images | Stored and previewable; no OCR. |
-| ZIP | Archive kept as a downloadable record; contents recursively extracted and indexed. |
+| ZIP | Archive kept as a downloadable record; contents recursively extracted and indexed. Invalid archives are kept as downloadable files with a note. |
 | Other binaries | Inventoried, downloadable, no text preview. |
 
 Text is cleaned, truncated to 240k characters, chunked into ~1,300-character passages (up to 160 chunks per file) and indexed in SQLite for search and Tutor retrieval. A top-level archive with no unit signal of its own inherits the dominant unit of the files extracted from it.
@@ -290,54 +362,49 @@ Text is cleaned, truncated to 240k characters, chunked into ~1,300-character pas
 
 Every uploaded file gets a suggested **Unit (Unit 3 / Unit 4 / Inbox) → Assignment → Topic → Document type → Confidence → Reason**.
 
-- Heuristics run immediately (filename, folder path and first part of the content).
-- If an OpenCode key is configured, **Finalize** asks the model to refine up to 40 pending/inbox files per pack (strict JSON, validated server-side) and falls back silently to heuristics on any error.
-- New files sit in **Needs confirmation** until you press **Confirm into Unit …**, **Confirm all**, or edit the fields. Files with no Unit 3/4 signal go to **Inbox** instead of being force-sorted. Other units’ coursework is detected and parked in Inbox.
+- Heuristics run immediately (filename, folder path and first part of the content). A generic `Marks.pdf` is no longer assumed to belong to Unit 4: explicit unit IDs (`Unit 3`, `U3`, `31770`, `Unit 4`, `U4`, `31771`) and score scales (`/66`, `/68`) decide; with no signal it waits in **Needs confirmation**.
+- **Setup assistant imports** use `kind=setup` packs. **Add to Unit 3 / Unit 4** forces that unit with full confidence. **Sort automatically** confirms only strong Unit 3/Unit 4 matches at **≥ 90% confidence**; uncertain files (including Inbox suggestions) stay pending and must be confirmed or sent to Inbox. Optional AI refinement of uncertain files runs only when the learner ticks the consent checkbox.
+- Regular Library uploads keep the manual review flow: new files sit in **Needs confirmation** until you press **Confirm into Unit …**, **Confirm all**, or edit the fields. With Online AI configured, **Finalize** can refine pending/inbox files per pack (strict JSON, validated server-side) and falls back silently to heuristics on any error.
 - **Folder view** groups the library by Unit → Assignment; **Flat** shows a plain list. Source packs are filter chips. Pending and inbox files are never auto-confirmed.
 
-### Seeded materials (already in the library)
+### Marks extraction
 
-On first start, Atlas copies and indexes these from `atlas/seed_assets/` (kept in the repo; your originals are untouched):
+`GET /api/setup/imports` returns confirmed setup files and suggested marks extracted locally from readable text:
 
-- `Marks.pdf` — your Unit 4 breakdown: **24/68, Near Pass** (Flowchart 7/10, Pseudocode 3/10, Test plan 0/6, Program 8/24, Testing 2/6, Evaluation 4/12).
-- Your Unit 4 activity files (flowchart, pseudocode, test plan, code, testing evidence, evaluation).
-- `31771h-unit-4-pef-20260812.pdf` — Pearson **June 2026 Unit 4 examiner report**.
-- `Unit3_Examiner_Report_June2022.pdf` and `Unit3_Examiner_Report_Jan2022.pdf` — Pearson Unit 3 examiner reports.
-- `Unit3_Mock_Paper_Jan2023.zip` + `Unit3_Mock_Worked_Pack.zip` — Unit 3 Jan 2023 paper, templates, `ProjectInit.pdf`, `GanttDecExam.mpp`.
-- `Unit4_Activity_Submissions.zip` — archived copy of your Unit 4 submissions (duplicates are deduped).
-
-Coursework from other units was intentionally left out.
+- Recognises explicit scores with valid denominators (`24/68`, `39/66`, `20/36`, `9/10`, `4/6`, etc.) written as `n/max` or `n out of max`, ignoring targets/boundary examples and dates.
+- Labels map to Unit 4 activities (flowchart, pseudocode, test plan, program, testing, evaluation) and Unit 3 parts (Part A, Part B).
+- A complete breakdown can be suggested together with its sum; a reported total takes precedence over partial components. Ambiguous, contradictory or wrong-unit reports get a lower confidence and never auto-fill.
+- Only a single suggestion at ≥ 90% confidence prefills an empty unit; every suggestion stays editable and manual input always wins. Scanned images and corrupt reports produce no suggestions and no errors.
+- Saved totals and breakdowns are separate: a reported total takes priority over existing component marks until a changed breakdown is saved.
 
 ---
 
 ## Grades
 
-Only Units 3 and 4 are modelled.
+Only Units 3 and 4 are modelled, starting blank on a fresh installation.
 
-- **Unit 4** starts at the mark breakdown from `Marks.pdf` (24/68). Component rows have sliders + numeric inputs; changing them previews a what-if total, and **Save marks** persists it. **Load baseline 24** restores the original breakdown.
-- **Unit 3** starts unset. Drag or type Part A (/36) and Part B (/30) to see your projected total and grade; **Save Unit 3 marks** persists it.
-- Distinction targets use a safety buffer above recent boundaries: **55/68 Unit 4**, **46/66 Unit 3**. Grade badges use the latest June 2026 boundaries (Unit 4: D 55, M 41, P 27, N 13; Unit 3: D 41, M 30, P 20, N 10). Three recent series are shown in the boundary table.
-- Unit 3 mark map: Part A = PID 22 + Gantt/resources/cost 14; Part B = Checkpoint report 8 + Sponsor email 22.
+- **Unit 4** (68 marks): six activity rows (Flowchart 10, Pseudocode 10, Test plan 6, Program 24, Testing evidence 6, Evaluation 12) with sliders + numeric inputs, or a single **reported total**. Changing components previews a what-if total; **Save marks** persists the breakdown and replaces the reported total with the partial or complete sum. Saving a total keeps any old breakdown rows stored but gives the total priority; opening a breakdown and saving it unchanged never clears the recorded total (in both Grades and the setup assistant).
+- **Unit 3** (66 marks): Part A (/36) and Part B (/30), or a single reported total. Drag/type to see your projected total and grade; **Save Unit 3 marks** persists the breakdown.
+- Distinction targets use a safety buffer above recent boundaries: **55/68 Unit 4**, **46/66 Unit 3**. Grade badges use the latest June 2026 boundaries (Unit 4: D 55, M 41, P 27, N 13; Unit 3: D 41, M 30, P 20, N 10). Three recent series are shown in the boundary table. A partial Unit 4/3 breakdown shows a partial score and no grade until complete.
 - “Where your marks are hiding” orders Unit 4 components by lost marks and links straight to the matching lab or lesson.
-
-The BTEC-wide `.xlsm` grade calculator was inspected but parked, per your instruction to focus only on Units 3 and 4 and drop coursework units.
 
 ---
 
 ## Tutor
 
 - Retrieval runs first over confirmed library chunks, lesson cards and examiner insights; sources are numbered `[S1]…` and shown as clickable chips.
-- If **Web** is on and the machine is online, Atlas searches the web (DuckDuckGo HTML → Bing HTML → Wikipedia API fallback; explicit URLs in your question are fetched directly, with Jina Reader as fallback) and adds `[W1]…` citations.
-- If offline, it uses **only** your units and tells you so.
-- With an OpenCode key, the model receives the retrieved sources + recent chat and answers concisely with inline citations. If the provider errors, Tutor falls back to a source summary and shows the error badge — it never crashes the chat.
-- Without a key, Tutor returns a clearly labelled offline source summary plus web results.
+- If **Web** is on and the machine is online (and Atlas is in Online mode), Atlas searches the web (DuckDuckGo HTML → Bing HTML → Wikipedia API fallback; explicit URLs in your question are fetched directly, with Jina Reader as fallback) and adds `[W1]…` citations.
+- In **Offline** mode it uses only your units and built-in lessons, tells you so, and makes no AI or web requests at all.
+- With a configured provider, the model receives the retrieved sources + recent chat and answers concisely with inline citations. If the provider errors, Tutor falls back to a source summary and shows the error badge — it never crashes the chat.
+- Without a key, Tutor returns a clearly labelled local source summary plus web results (if online).
+- Tutor answers render GitHub-flavoured Markdown (via `remark-gfm`): compact tables render as real tables inside a horizontally scrollable, keyboard-focusable wrapper on phones, alongside task lists, strikethrough and autolinks.
 - Responses are tuned for ADHD-friendly revision: short paragraphs, bullets, bold key terms, UK English and £; no audio.
 
 ---
 
-## Data, backup & homeserver
+## Data, backup & preview isolation
 
-Everything lives in **`atlas/data/`**:
+Everything for an installation lives in its data folder (default **`atlas/data/`**):
 
 ```
 atlas/data/
@@ -347,7 +414,9 @@ atlas/data/
     inbox/
 ```
 
-Back up or move Atlas by copying that one folder.
+Back up or move Atlas by copying that one folder. Override the location with `ATLAS_DATA_DIR`. Never share `atlas.db` or `.env` — they can contain API keys (stored plaintext in the local `settings` table).
+
+**Preview mode** stores everything separately in `atlas/.atlas-preview/data` and builds the UI into `atlas/.atlas-preview/dist`, so it cannot read or modify `atlas/data/`. The production `frontend/dist` is untouched by preview launches.
 
 ### Docker / homeserver
 
@@ -358,13 +427,13 @@ cd atlas
 docker compose up -d --build
 ```
 
-- One container serves UI + API on port `8000`; `./data` is mounted at `/app/data`.
-- Secrets come from `.env` via `env_file`.
+- One container serves UI + API on port `8000`; `./data` is mounted at `/app/data`. A fresh volume opens the setup assistant.
+- Secrets come from `.env` via `env_file` (optional — you can also enter everything in the UI).
 - To reach it from other devices on your home network without Docker:
   ```bash
   ATLAS_HOST=0.0.0.0 ./scripts/start.sh
   ```
-- **There is no login** (by design: single user, nobody else uses it). Do not expose port 8000 directly to the public internet — put it behind Tailscale / your homeserver's authenticated reverse proxy.
+- Phone and tablet access is through a browser connected to the running backend (responsive layouts down to 320 px). There is no standalone phone server, no multi-user accounts and no login — one profile per data directory. Do not expose port 8000 directly to the public internet; put it behind Tailscale or your homeserver's authenticated reverse proxy, and keep the Python practice runner on a trusted host.
 
 ---
 
@@ -374,65 +443,81 @@ docker compose up -d --build
 atlas/
   backend/                FastAPI + SQLite (stdlib sqlite3)
     app/
-      main.py             API routes, uploads, static SPA serving
+      main.py             API routes, uploads, setup finalisation, static SPA serving
       db.py               schema + helpers
-      seed.py             first-run seeding (content, sessions, marks, library)
-      seed_content.py     lessons, insights, scenarios, tasks, traps, flashcards
+      seed.py             first-run seeding (content, undated exam slots, offline default); legacy/demo opt-in
+      seed_content.py     lessons, insights, scenarios, tasks, traps, flashcards, unit metadata
       ingestion.py        ZIP/folder parsing, chunking, heuristics, inbox scanner
+      setup_imports.py    setup file listing, conservative mark extraction, starter sorting
+      providers.py        provider presets, endpoint/template validation, request/response adapters
       graders.py          flowchart, test-plan and Unit 3 deterministic graders (scenario-parameterised)
-      generators.py       infinite scenario generator + structured exam briefs (Units 3 & 4)
-      review.py           post-exam review payload, papers, AI analysis of scripts, flowchart editor draft
-      review_content.py   seeded second-person flowchart + full-exam cards and editable flowchart rebuild
-      python_runner.py    sandboxed Python execution + scenario grading
-      ai.py               dynamic AI runtime (DB settings/.env), offline/online mode, effort, key masking, OpenCode chat client, AI sorting, local RAG, web fallback
-      planner.py          grades, countdowns, daily plan, streak
-      config.py           .env loading, paths, limits (default model deepseek-v4.1-flash)
-    tests/                pytest suite (graders, generators, review, AI settings/mode/effort, API, AI paths)
+      generators.py       solar scenario generator + structured exam briefs (Units 3 & 4)
+      past_papers.py      Unit 4 past-paper bank, history/inbox detection, rubrics & Python scenarios
+      review.py           post-exam review payload, papers, AI analysis, flowchart editor draft
+      review_content.py   legacy seeded review cards and editable flowchart rebuild
+      python_runner.py    cross-platform sandboxed Python execution + scenario grading
+      ai.py               AI runtime (DB settings/.env), config validation, offline/online, key scoping,
+                          provider requests, endpoint auto-switch, AI sorting, local RAG, web fallback
+      planner.py          grades (totals or breakdowns), countdowns, daily plan, streak
+      config.py           .env loading, paths, preview overrides, limits
+    tests/                pytest suite (setup, providers, AI settings, graders, generators, review, progress, API)
   frontend/               React 18 + TypeScript + Vite + Motion + CodeMirror 6 + PDF.js + lucide-react
     src/
+      setup/              Setup, Appearance, Backdrop, StarterFiles, MarksStep, marks.ts, types, setup.css
+      components/         Layout, ProviderForm + provider.css, UploadModal, PdfViewer, PdfThumb, PaperViewer,
+                          UploadReviewModal, ScenarioBrief, UI kit, toasts
       pages/              Dashboard, Library, Learn, Lesson, Practice, ReviewHome, ReviewDetail, Tutor, Grades, Settings
-      practice/           FlowchartLab (incl. review mode), TestPlanLab, PythonLab, Unit3Lab, ExamQuestionsLab, TrapsLab, FlashcardsLab
-      components/         Layout (collapsible sidebar, mode pill), UploadModal, PdfViewer, PdfThumb, PaperViewer, UploadReviewModal, ScenarioBrief, UI kit, toasts
+      practice/           FlowchartLab (incl. review mode), TestPlanLab, PythonLab, Unit3Lab, ExamQuestionsLab,
+                          TrapsLab, FlashcardsLab
       styles.css          design tokens + shell + dashboard + sidebar collapse + mode pill
       pages.css           page/lab/review/PDF/exam-question/settings styles + responsive rules
-  seed_assets/            bundled seed files
-  scripts/start.sh        run production build locally
-  scripts/dev.sh          Vite + uvicorn dev mode
-  Dockerfile, docker-compose.yml, .env.example
+    e2e/setup.spec.ts     Playwright tests for onboarding, marks, Settings and offline Tutor
+    playwright.config.ts  chromium desktop, webkit phone (dark), firefox compact (reduced motion)
+  seed_assets/            bundled files used by the legacy/demo fixture (not copied on fresh installs)
+  scripts/start.py        cross-platform launcher (+ --preview isolation)
+  scripts/start.sh        macOS/Linux entry point (delegates to start.py)
+  scripts/dev.sh          Vite + uvicorn dev mode (macOS/Linux)
+  Dockerfile, docker-compose.yml, .env.example, QUICKSTART.md
 ```
 
-- **Design:** Two Apple design skills are installed side by side in `.agents/skills/`: `apple-design` (from **dickwu/apple-design-skill** — HIG review/audit, Liquid Glass discipline, accessibility, contrast, typography, content rules) and `emil-apple-design` (from **emilkowalski/skills** — fluid interfaces, springs, interruptibility, momentum, direct manipulation). They are different skills and both were used. The app follows Apple-inspired design: SF Pro/system stack, translucent glass only on the functional layer (sidebar, topbar, modals), opaque content cards, graphite light & dark themes, system-blue accent, press feedback, reduced-motion and reduced-transparency fallbacks, keyboard command palette, 44px touch targets on small layouts, and WCAG AA contrast-checked tokens (light secondary 6.26:1, tertiary 5.23:1, orange 5.5:1, green 5.81:1; dark secondary 8.4:1, tertiary 5.95:1 on surface).
-- **Sidebar & navigation:** the sidebar collapses to a 78 px icon rail via the button beside the breadcrumb (state persists in `localStorage`); top bar shows a live **Offline / Online / Online · no key** pill and a one-click mode switch. On narrow screens the sidebar stays a drawer.
-- **Layout scaling:** an automated Playwright audit checked 18 pages (adding Practice home, Review detail, Flowchart review mode) at 1440, 1280, 1024, 768 and 390 px — **90 page/viewport combinations** for document overflow, text spill and off-screen text — **0 issues**. Fixes included dashboard grid track shrinking (`minmax(0, 1fr)`), quick-action cards switching to a 2×2 layout with wrapping labels, clipped inbox paths, wrapped scenario chips, adaptive flowchart label font sizes, wrapping key-fact cards, scrollable detail/practice toolbars, responsive review/exam/PDF layouts, and text-safe grid cards for the new Review home/detail pages.
-- **Single-user/no auth:** CORS is limited to localhost; the API key is either in `.env` or saved in the local SQLite settings table from the Settings page (masked in every response, never sent back to the browser). Intended to sit behind a private network/reverse proxy if moved to a homeserver.
+- **Design:** Two Apple design skills are installed side by side in `.agents/skills/`: `apple-design` (from **dickwu/apple-design-skill** — HIG review/audit, Liquid Glass discipline, accessibility, contrast, typography, content rules) and `emil-apple-design` (from **emilkowalski/skills** — fluid interfaces, springs, interruptibility, momentum, direct manipulation). Both were used for the onboarding and provider forms: a centred rounded macOS-style window, small determinate progress bar, directional horizontal step transitions (opacity-only with reduced motion), macOS-style light/dark/system previews, SF Pro/system stack, opaque content surfaces with the alpine backdrop restricted to the window surround, 44 px touch targets on small layouts, visible keyboard focus rings, inline errors with `aria-invalid`/`aria-describedby`, and WCAG AA contrast-checked tokens (light secondary 7.3:1 on surface / 6.7:1 on surface-2, red 5.4:1, green 5.8:1, accent text 5.7:1; dark secondary 8.4:1, red 6.3:1, green 7.9:1, accent text 8.3:1; white on the action blue 5.6:1 light / 5.3:1 dark).
+- **Sidebar & navigation:** the sidebar collapses to a 78 px icon rail via the button beside the breadcrumb (state persists in `localStorage`); the top bar shows a live **Offline / Online / Online · no key** pill and a one-click mode switch. On narrow screens the sidebar stays a drawer.
+- **Single profile, local by design:** CORS is limited to localhost; API keys are masked in every response. Intended for local use or a private network/reverse proxy.
 
 ### Tests
 
 ```bash
-cd atlas/backend
-.venv/bin/python -m pytest -q
-# 43 passed
+# From the repository root
+cd backend
+uv run --frozen python -m pytest -q
+
+# Browser tests
+cd ../frontend
+npm ci
+npx playwright install chromium webkit firefox
+npm run test:setup          # builds into dist-test, then runs Playwright
+
+# Full production build
+npm run build
 ```
 
-Covers: full-marks reference answers for every grader (flowchart, test plan, all five Python scenarios, all four Unit 3 workspaces), low-score broken/vague/empty inputs, ZIP extraction (nested ZIP, junk/traversal filtering, dedupe, inbox fallback), confirm/edit/preview/delete, grades and clamping, plan toggling/pausing/cap, lessons, traps, flashcards (spacing/lapses), Tutor RAG, AI sorting with mocked provider, Tutor AI success/failure fallback, offline web fallback, generated solar params across 20 seeds, 8 full generator seeds scoring 10/10 on flowchart + test plan + Python, generated bundle persistence/endpoints, seeded post-exam review payload, manual mistake CRUD + marks-recovered tracking, past-paper upload/review creation/duplicate handling, AI analysis with mocked provider (route sanitisation, failure fallback, second-person prompt), **AI settings round-trip (key save/mask/keep/clear, never leaked, model presets + custom, effort validation, offline PATCH toggle, offline chat with zero network calls, offline review analysis, online tutor returns), `reasoning_effort` payload resolution (omitted for Default, sent for Low/High/Max), mocked HTTP connection test for success/401/no-key/offline, **OpenCode billing-endpoint auto-switch tests (Go key on API endpoint → switches & persists Go; balance key on Go endpoint → switches to API; both failing → readable hint and no switch; `x-opencode-session` + User-Agent headers; normal chat call auto-fallback)**, multi-turn `reasoning_content` echo, review flowchart editor endpoint (25 nodes / 27 edges, focus mapping, 404s) and draft grading 4/10 → fixed 10/10, plus `test_progress.py`: partial + complete lesson progress saves immediately, completion returns to plan ticks, progress survives `init_db` re-seed and never moves backwards, flashcard ratings persist with counters and auto-tick the recall task at the exact target, weak checks are logged without ticking while 10/10 checks tick flowchart + Python tasks, traps auto-tick after 3 correct, and `/api/dashboard` + `/api/progress` expose the persistent log**.
-
-Playwright end-to-end checks (temp copy of the real database, zero console errors): dashboard Study log with restored modules and auto-ticked plan; lesson u4-python resumes on Card 3 of 5, Next saves `cards_done: 3` and shows **Saved**, reload resumes on Card 4 (no off-by-one skip), Finish marks it complete and reload shows the completion screen; six flashcard ratings persist across reload with `6 rated today · 6 saved`, chips update live, and the **Recall: 6 Unit 4 flashcards** plan task auto-ticks with a toast; dashboard shows 6 flashcards today, 5/13 modules, 2/5 plan tasks ticked and the rated-card log rows; **server restart** retains all counters, reviews, lesson completion and plan ticks. Flowchart studio checks: full-bleed viewport 1140 × 800 with no `.flow-side`, palette/review pill and action bar do not overlap, add node + inline label edit, background drag pan changes the transform, zoom buttons 100% → 120% → Fit 100%, Checks/Brief/Result/Scenarios overlays, native fullscreen 1440 × 950 and Esc exits, review draft focus (25 nodes, 3 highlighted, selected node inside viewport at 88%), Check my work → result overlay 4/10, phone 390 px no horizontal overflow. Previous checks still pass (settings/AI key/offline tutor, sidebar collapse, review tabs/PDF viewer/upload, etc.).
-
-Layout audit: **90 page/viewport combinations → 0 issues** (Practice home, Review detail, Flowchart studio + review mode included; Flowchart overlay action bars and palette are allowed horizontal-scroll containers). Audit checks document overflow, text spill and off-screen text.
+- **Backend** tests cover fresh installs, existing profiles, transactional saves, Library imports, ZIPs, report extraction and grade calculations. Provider tests check all seven presets, custom JSON against a local HTTP stub, key scoping and masking, error redaction and offline behaviour. The suite also exercises grading, practice generators, reviews, progress, lessons, flashcards and study plans.
+- **Browser** tests run in desktop Chromium (1366×820), dark mobile WebKit (390×844) and compact Firefox with reduced motion (320×568). Each case starts an isolated server with a temporary database and cleared credentials. Tests cover the setup journey, file confirmation, PDF extraction, conflicting and partial reports, zero and blank marks, draft persistence, offline Tutor, custom JSON and connection results in Settings.
+- Additional layout auditing was run during development against a fresh profile across 8 pages + reopened setup at 6 viewport/theme combinations (desktop/tablet/phone/320 px, light/dark): zero horizontal overflow and zero console/page errors.
 
 ---
 
 ## Known limits & notes
 
-- **No OCR** for scanned PDFs or images; they are stored, viewable (images inline, PDFs in PDF.js if they are real PDFs) and downloadable, but scanned text is not extracted for Tutor/AI. Past papers in PDF form benefit from the inbuilt viewer even when they are image-only.
-- **PDF viewer** is PDF.js 4.10 loaded locally with its worker bundled by Vite; no external CDN. Supports page navigation/jump, zoom 35–320%, fit-width, rotation, keyboard arrows/+/− and internal scrolling. Library PDFs default to the viewer with an Extracted text tab; PaperViewer modal in Post-exam review and generated/curated exam sheets use the same viewer or structured components.
-- **Infinite generator** is deterministic given a seed and creates new data + answers from templates, not arbitrary new domains; all generated flow/testplan/Python scenarios are auto-graded with the fresh numbers, while generated Unit 3 scenarios are exam sheets linked to the Unit 3 workspaces (no automatic free-text grader for generated Unit 3 answers).
-- **Offline vs online:** Offline mode blocks all AI and web requests in the backend (`web_search`, Tutor, AI sorting and review analysis all short-circuit). Online mode without a key still performs web search in Tutor (if `ATLAS_WEB_ENABLED=1`) and summarises local sources.
-- **AI calls:** the Settings **Test connection** button was verified live with your saved OpenCode Go key on 2026-12-19 — it returned `OK` from **DeepSeek V4.1 Flash 1214** at **High** effort via `https://opencode.ai/inference/go/openai/v1`. Tutor, AI file sorting and review AI analysis were exercised with mocked providers/HTTP clients; a full live end-to-end run of those features (beyond Test connection) is still worth doing. The key is stored unencrypted in the local SQLite settings table (single-user Mac app); use `.env` instead if you prefer it outside the DB.
-- **Editable flowchart draft** is a faithful rebuild from the extracted PDF text, not an original file round-trip: 25 shapes/27 connections reproduce all five flagged mistakes. The rubric check reaches 10/10 after fixing the length limit and adding the three loops; the off-page ovals and presence checks are guided by the review cards rather than penalised separately by the 10-point grader.
+- **No OCR** for scanned PDFs or images; they are stored, viewable and downloadable, but scanned text is not extracted for Tutor/AI or marks detection. Corrupt or unreadable reports never block setup — they simply yield no suggestions.
+- **Provider catalogues and live availability:** starter model IDs may change or require access on your account; type any model ID with **Other model…**. Only OpenCode was verified live here (Test connection → `OK` from DeepSeek V4.1 Flash 1214 at High effort on the Go endpoint). OpenAI/Codex, DeepSeek, Z.ai/GLM, Gemini and Ollama routing, payloads and error handling are tested with mocks; Custom JSON/Chat is additionally tested against a local stub server. No paid credentials for the other providers were used.
+- **Platforms:** the macOS launcher (`scripts/start.sh --preview`), cross-platform `scripts/start.py`, production build and preview isolation were verified on this Mac. Windows and Linux code paths (venv paths, `npm.cmd`, Python runner environment, path handling) are implemented and covered by unit-level logic, but were not run on physical Windows or Linux machines or physical phones. Phone/tablet layouts were verified in WebKit/Chromium viewports.
+- **Key storage:** keys are stored unencrypted in local SQLite (`settings` table) or `.env` for OpenCode; use full-disk protection and never commit `.env` or `data/`.
+- **Offline vs online:** Offline mode blocks all AI and web requests in the backend (`chat_completion`, `web_search`, Tutor, AI sorting and review analysis all short-circuit). Online mode without a key still allows web search in Tutor (if `ATLAS_WEB_ENABLED=1`) and summarises local sources.
+- **PDF viewer** is PDF.js 4.10 loaded locally with its worker bundled by Vite; no external CDN. Supports page navigation/jump, zoom 35–320%, fit-width, rotation, keyboard arrows/+/− and internal scrolling.
+- **Infinite generator, now a general Unit 4 past-paper bank:** every Unit 3 and Unit 4 generated paper uses the same deterministic template/rubric format (no AI needed). Unit 4 rotates fairly across the solar variant and 14 real past-paper topics — Currency Exchange, Pizza Calculator, Property Agency Commission, Student Test Results, Lawn Work Calculator, Password Rating, Supercar Hire, Parcel Calculator, Computer Games Scores, Mobile Phone Price, Username Password Generator, Race Times, Primary Maths Quiz and Typing Speed. Each generated paper checks the Library and `materials/inbox` on every request; new past-paper PDFs/ZIPs are matched to a built-in topic or become an "Unseen past paper" scenario with extracted brief facts. Flowchart and test-plan labs grade topic-specific rubrics; Python lab scenarios cover every topic except Maths Quiz and Typing Speed (where random questions/timing make deterministic auto-tests unsuitable). Generated Unit 4 scenarios are generated exam sheets/tasks, not arbitrary open-domain free-text graders; generated Unit 3 scenarios are exam sheets linked to the Unit 3 workspaces (no automatic free-text grader for generated Unit 3 answers).
+- **Legacy flowchart draft** is a faithful rebuild from extracted PDF text, not an original-file round-trip (25 shapes/27 connections); it exists only in profiles that already hold the original seeded review.
 - **MPP** is a best-effort readable string extract; **Project XML** gets full task/resource parsing. `.pub` and legacy `.doc/.ppt` are inventoried/downloadable but not parsed.
-- **Browser uploads** are sent one file at a time within a pack; for very large collections use the `materials/` inbox folder (scanner handles ZIPs and folders, dedupes, preserves originals).
-- **AI quality** depends on your OpenCode key/model and credits; all practice grading works without it.
-- **Timetable:** seeded from the attached schedule as 2027 dates (the proposed-session column's 2026 was treated as a typo). Adjust in Settings if needed.
-- **No audio** anywhere, by choice.
-- **Units 3 & 4 only** — other coursework units are deliberately ignored; files from other units that you upload are parked in Inbox.
+- **Browser uploads** are sent one file at a time within a pack; for very large collections use the `materials/` inbox folder.
+- **Single profile:** one learner profile per data directory; there is no multi-user authentication. Exam session dates start blank so each learner enters their own timetable.
+- **No audio** anywhere, by design. **Units 3 & 4 only** — other coursework units are parked in Inbox.

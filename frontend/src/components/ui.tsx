@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   AlertCircle, BookOpen, CheckCircle2, ClipboardCheck, ClipboardList, Code2, Compass, FileText,
   FlaskConical, GitBranch, ListTree, Loader2, Mail, Scale, ShieldCheck, SquareGanttChart, Workflow, X, XCircle,
@@ -153,9 +154,15 @@ export function Markdown({ children }: { children: string }) {
   return (
     <div className="markdown">
       <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
         components={{
           a: ({ href, children: c }) => <a href={href} target="_blank" rel="noreferrer">{c}</a>,
           code: ({ children: c, className }) => <code className={cls('inline-code', className)}>{c}</code>,
+          table: ({ children: c }) => (
+            <div className="md-table-wrap" role="region" aria-label="Table" tabIndex={0}>
+              <table>{c}</table>
+            </div>
+          ),
         }}
       >
         {children}

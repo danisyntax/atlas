@@ -17,7 +17,7 @@ UNITS = [
         "target_distinction": 55,
         "target_merit": 41,
         "target_pass": 27,
-        "exam_window": "5–7 Jan 2027",
+        "exam_window": "",
         "sessions_summary": "3 supervised sessions × 2 hours",
         "description": "Flowcharts, pseudocode, test plans, Python quote program, testing evidence and evaluation.",
         "accent": "blue",
@@ -36,7 +36,7 @@ UNITS = [
         "target_distinction": 46,
         "target_merit": 33,
         "target_pass": 22,
-        "exam_window": "12 & 14 Jan 2027",
+        "exam_window": "",
         "sessions_summary": "Part A 3 hrs · Part B 2 hrs",
         "description": "PID, SMART objectives, Gantt/resource/cost plans, risks, quality, checkpoint report and sponsor email.",
         "accent": "purple",
@@ -66,11 +66,12 @@ U4_COMPONENTS = [
 ]
 
 DEFAULT_SETTINGS = {
-    "user_name": "danisyntax",
+    "user_name": "",
     "daily_minutes": 60,
     "theme": "system",
     "paused_dates": [],
-    "setup_complete": True,
+    "setup_complete": False,
+    "ai_mode": "offline",
     "last_seed_version": 1,
 }
 
@@ -273,7 +274,7 @@ LESSONS = [
         "id": "u4-pseudocode",
         "unit_id": "unit4",
         "title": "Pseudocode: language-agnostic & precise",
-        "subtitle": "Fix the Band-1 habits in your Activity 2 answer",
+        "subtitle": "Avoid common Band 1 mistakes in Activity 2",
         "minutes": 7,
         "icon": "ListTree",
         "source": "June 2026 Unit 4 examiner report · Activity 2 mark grid",
@@ -341,7 +342,7 @@ LESSONS = [
                     "Use a `while True` with `break`, or a `valid = False` flag loop.",
                 ],
                 "example": {"title": "Robust number loop", "lines": ["while True:", "    try:", "        length = float(input(\"Roof length (5–15 m): \"))", "    except ValueError:", "        print(\"Please enter a number.\")", "        continue", "    if 5 <= length <= 15:", "        break", "    print(\"Length must be between 5 and 15.\")"]},
-                "callout": "Your original width prompt sat outside its loop — so the while loop could never ask again. Move prompts inside loops.",
+                "callout": "Keep the width prompt inside the loop so it can ask again.",
                 "check": {"question": "What happens in the original code when the user types 'abc' for roof width?", "options": ["It asks again", "ValueError stops the program", "It uses 0", "It prints the quote"], "answer": 1, "explain": "float('abc') raises ValueError; without try/except the program crashes."},
             },
             {
@@ -392,7 +393,7 @@ LESSONS = [
         "id": "u4-testing",
         "unit_id": "unit4",
         "title": "Testing evidence: before → change → after",
-        "subtitle": "Turn your 2/6 into a clear iterative testing narrative",
+        "subtitle": "Show how each test led to a change and a retest",
         "minutes": 7,
         "icon": "FlaskConical",
         "source": "June 2026 Unit 4 examiner report · Activity 4 testing mark grid",
@@ -444,7 +445,7 @@ LESSONS = [
         "id": "u4-evaluation",
         "unit_id": "unit4",
         "title": "Evaluation: justify, don't narrate",
-        "subtitle": "How to move your 4/12 into Band 3",
+        "subtitle": "Support a Band 3 evaluation with evidence",
         "minutes": 7,
         "icon": "Scale",
         "source": "June 2026 Unit 4 examiner report · Activity 5 mark grid",
@@ -959,10 +960,10 @@ PYTHON_SCENARIOS = [
             "Print `Hello <name>` on the first line.",
             "Print `Address: <address>` on the second line.",
         ],
-        "examples": [{"input": "danisyntax\n12 Solar Road", "output": "Hello danisyntax\nAddress: 12 Solar Road"}],
+        "examples": [{"input": "Alex\n12 Solar Road", "output": "Hello Alex\nAddress: 12 Solar Road"}],
         "starter": "name = input(\"Enter customer name: \")\n# your code here\n",
         "tests": [
-            {"name": "Typical customer", "runs": [{"stdin": "danisyntax\n12 Solar Road\n", "stdout_contains": ["Hello danisyntax", "Address: 12 Solar Road"]}]},
+            {"name": "Typical customer", "runs": [{"stdin": "Alex\n12 Solar Road\n", "stdout_contains": ["Hello Alex", "Address: 12 Solar Road"]}]},
             {"name": "Different name", "runs": [{"stdin": "Sam\n4 Panel Lane\n", "stdout_contains": ["Hello Sam", "Address: 4 Panel Lane"]}]},
         ],
         "static_checks": [
@@ -977,7 +978,7 @@ PYTHON_SCENARIOS = [
         "level": "Core",
         "minutes": 15,
         "concepts": ["while loops", "try/except ValueError", "range validation"],
-        "description": "Build the validation loop your original code was missing for width.",
+        "description": "Build a validation loop for the roof width.",
         "brief": "Keep asking for roof length until the user enters a number from 5 to 15 inclusive (decimals allowed).\n• If the input is not a number, print: Please enter a number.\n• If it is out of range, print: Length must be between 5 and 15.\n• When valid, print: Valid length: <value> and stop.\nThe prompt text is up to you.",
         "requirements": [
             "Use a loop so the user is asked again after invalid input.",

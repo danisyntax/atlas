@@ -458,41 +458,19 @@ def _persist(conn: sqlite3.Connection, kind: str, item: dict[str, Any]) -> None:
         conn.execute("DELETE FROM content_items WHERE kind=? AND id=?", (kind, old["id"]))
 
 
-def generate_bundle(conn: sqlite3.Connection, seed: int | None = None) -> dict[str, Any]:
-    rng = random.Random(seed if seed is not None else int(time.time() * 1000) ^ uuid.uuid4().int)
-    params = generate_solar_params(rng)
-    uid = "gen-" + uuid.uuid4().hex[:8]
-    flow_id = f"{uid}-flow"
-    testplan_id = f"{uid}-testplan"
-    python_id = f"{uid}-python"
-    bundle_id = f"{uid}-exam"
-    flow = make_flow_scenario(params, flow_id, generated=True, difficulty="Generated exam scenario", title=f"{params['company']} — full flowchart (generated)")
-    testplan = make_testplan_scenario(params, testplan_id, generated=True, title=f"{params['company']} — full test plan (generated)")
-    python = make_python_scenario(params, python_id)
-    unit3 = generate_unit3_scenario(rng)
-    exam = {
-        "id": bundle_id,
-        "title": f"Generated exam paper · {params['company']} + {unit3['org']}",
-        "unit_id": "unit4",
-        "generated": True,
-        "created_at": now_iso(),
-        "unit4": {
-            "title": f"Unit 4 · {params['company']} — {params['product']}",
-            "context": f"{params['company']} sells and installs {params['product']} for homeowners. You are building the quotation tool for the scenario.",
-            "key_facts": _flow_exam(params, testplan=False)["key_facts"],
-            "bands": public_bands(params),
-            "tasks": _flow_exam(params, testplan=False)["tasks"],
-            "mark_scheme": _flow_exam(params, testplan=False)["mark_scheme"],
-            "flow_id": flow_id, "testplan_id": testplan_id, "python_id": python_id,
-        },
-        "unit3": {
-            "title": f"Unit 3 · {unit3['org']} — {unit3['system']}",
-            "context": unit3["context"],
-            "key_facts": unit3["key_facts"],
-            "tasks": unit3["tasks"],
-            "mark_scheme": unit3["mark_scheme"],
-        },
-    }
-    for kind, item in (("flow_scenarios", flow), ("testplan_scenarios", testplan), ("python_scenarios", python), ("exam_bundles", exam)):
-        _persist(conn, kind, item)
-    return {"bundle": exam, "flow": flow, "testplan": testplan, "python": python, "params": params}
+def generate_bundle(
+    conn: sqlite3.Connection,
+    seed: int | None = None,
+    template: str | None = None,
+    tool: str = "exam",
+    papers: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Generate a varied Unit 4 past-paper scenario/bundle.
+
+    The original solar-only generator now lives in the solar template of the
+    past-paper bank, alongside 14 other Unit 4 scenarios and any newly uploaded
+    past papers discovered from the Library.
+    """
+    from .past_papers import generate_varied_bundle
+
+    return generate_varied_bundle(conn, tool=tool, seed=seed, template=template, papers=papers)

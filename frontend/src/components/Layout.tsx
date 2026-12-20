@@ -9,9 +9,11 @@ import {
 import { get, patch } from '../api'
 import { useTheme } from '../theme'
 import { cls, countdownParts, formatDateWithDay, formatTime, plural } from '../utils'
+import { shortcutLabel } from '../platform'
 import UploadModal from './UploadModal'
 import { Modal } from './ui'
 import { useToast } from './toast'
+import type { AIInfo } from './ProviderForm'
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -62,7 +64,7 @@ export default function Layout() {
   const [cmdOpen, setCmdOpen] = useState(false)
   const [pending, setPending] = useState(0)
   const [session, setSession] = useState<any | null>(null)
-  const [ai, setAi] = useState<any | null>(null)
+  const [ai, setAi] = useState<AIInfo | null>(null)
   const [switchingMode, setSwitchingMode] = useState(false)
   const mainRef = useRef<HTMLDivElement>(null)
 
@@ -82,7 +84,8 @@ export default function Layout() {
     get('/library/overview').then((d) => setPending(d?.storage?.pending_sort || 0)).catch(() => {})
     get('/settings').then((s) => {
       const now = Date.now()
-      const next = (s.sessions || []).find((x: any) => new Date(x.end_iso).getTime() >= now)
+      const next = (s.sessions || []).filter((x: any) => new Date(x.end_iso).getTime() >= now)
+        .sort((a: any, b: any) => a.start_iso.localeCompare(b.start_iso))[0]
       setSession(next || null)
       setAi(s.ai || null)
     }).catch(() => {})
@@ -91,7 +94,7 @@ export default function Layout() {
   useEffect(() => {
     refreshSidebar()
     const onLib = () => refreshSidebar()
-    const onAi = () => refreshSidebar()
+    const onAi = ({ detail }: CustomEvent<AIInfo>) => setAi(detail)
     const onUpload = () => setUploadOpen(true)
     window.addEventListener('atlas:library-updated', onLib)
     window.addEventListener('atlas:ai-updated', onAi)
@@ -117,10 +120,9 @@ export default function Layout() {
     setSwitchingMode(true)
     try {
       const s = await patch('/settings', { ai_mode: next })
-      setAi(s.ai)
-      window.dispatchEvent(new CustomEvent('atlas:ai-updated'))
+      window.dispatchEvent(new CustomEvent('atlas:ai-updated', { detail: s.ai }))
       if (next === 'offline') toast('Offline mode on — no AI or web requests')
-      else if (s.ai.has_key) toast('Online mode on — AI and web are available')
+      else if (s.ai.configured) toast('Online mode on — AI and web are available')
       else toast('Online mode on — add your API key in Settings → AI', 'info')
     } catch (e: any) {
       toast(e.message || 'Could not switch mode', 'error')
@@ -184,7 +186,7 @@ export default function Layout() {
               </span>
             </div>
             <div className="sidebar-exam-title">{session.label}</div>
-            <div className="sidebar-exam-meta">{formatDateWithDay(session.date)} · {formatTime(session.start_time)} · {session.room}</div>
+            <div className="sidebar-exam-meta">{formatDateWithDay(session.date)} · {formatTime(session.start_time)}{session.room && ' · ' + session.room}</div>
           </button>
         )}
 
@@ -220,10 +222,10 @@ export default function Layout() {
             </div>
           </div>
           <div className="topbar-right">
-            <button className="cmdk-btn" onClick={() => setCmdOpen(true)} title="Command menu (⌘K)">
+            <button className="cmdk-btn" onClick={() => setCmdOpen(true)} title={`Command menu (${shortcutLabel('K')})`}>
               <Search style={{ width: 14, height: 14 }} />
               <span className="cmdk-label">Jump to…</span>
-              <kbd>⌘K</kbd>
+              <kbd>{shortcutLabel('K')}</kbd>
             </button>
             <button className={cls('mode-chip', ai?.mode === 'offline' ? 'offline' : ai?.configured ? 'online' : 'needs-key')} onClick={toggleMode} title={modeTitle} disabled={!ai || switchingMode} aria-label={modeTitle}>
               {ai?.mode === 'offline' ? <WifiOff /> : <Wifi />}

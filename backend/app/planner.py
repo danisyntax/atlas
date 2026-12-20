@@ -8,9 +8,11 @@ from typing import Any
 from .db import get_content, get_setting, now_iso, today_local
 from .seed_content import U4_COMPONENTS, UNITS
 
-U4_BASELINE_TOTAL = 24
-U3_PART_A_MAX = 36
-U3_PART_B_MAX = 30
+U3_PARTS = [
+    {"key": "part_a", "name": "Part A · PID + planning docs", "max": 36},
+    {"key": "part_b", "name": "Part B · Checkpoint report + email", "max": 30},
+]
+MARK_FIELDS = {"unit3": U3_PARTS, "unit4": U4_COMPONENTS}
 
 
 def _unit(unit_id: str) -> dict[str, Any]:
@@ -36,58 +38,41 @@ def grade_for(unit_id: str, total: float | None, boundary_index: int = 0) -> str
     return "U"
 
 
-def unit4_summary(conn: sqlite3.Connection) -> dict[str, Any]:
-    marks = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM unit_marks WHERE unit_id='unit4'").fetchall()}
-    components = []
-    total = 0.0
-    for comp in U4_COMPONENTS:
-        raw = marks.get(comp["key"])
-        mark = float(raw) if raw is not None else float(comp["mark"])
-        mark = max(0.0, min(float(comp["max"]), mark))
-        total += mark
-        components.append({
-            "key": comp["key"], "name": comp["name"], "mark": mark, "max": comp["max"], "minutes": comp["minutes"],
-            "lost": round(comp["max"] - mark, 1), "pct": round(mark / comp["max"] * 100, 1) if comp["max"] else 0,
+def _mark_summary(conn: sqlite3.Connection, unit_id: str) -> dict[str, Any]:
+    unit = _unit(unit_id)
+    marks = dict(conn.execute("SELECT key, value FROM unit_marks WHERE unit_id=?", (unit_id,)))
+    fields = []
+    for field in MARK_FIELDS[unit_id]:
+        mark = marks.get(field["key"])
+        fields.append({
+            **field, "mark": mark,
+            "lost": round(field["max"] - mark, 1) if mark is not None else None,
+            "pct": round(mark / field["max"] * 100, 1) if mark is not None else 0,
         })
-    unit = _unit("unit4")
+    # A reported total is an alternative to the breakdown. Never invent component marks.
+    direct = marks.get("total")
+    values = [f["mark"] for f in fields if f["mark"] is not None]
+    complete = direct is not None or len(values) == len(fields)
+    total = direct if direct is not None else round(sum(values), 1) if values else None
+    dates = [date.fromisoformat(s["date"]).strftime("%d %b %Y").lstrip("0")
+             for s in exam_sessions(conn) if s["unit_id"] == unit_id]
     return {
-        **unit,
-        "components": components,
-        "total": round(total, 1),
-        "baseline_total": U4_BASELINE_TOTAL,
-        "mark": round(total, 1),
-        "grade": grade_for("unit4", total),
-        "target_gap": max(0.0, unit["target_distinction"] - total),
-        "pct": round(total / unit["max_marks"] * 100, 1),
-        "has_marks": True,
-    }
-
-
-def unit3_summary(conn: sqlite3.Connection) -> dict[str, Any]:
-    marks = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM unit_marks WHERE unit_id='unit3'").fetchall()}
-    a = marks.get("part_a")
-    b = marks.get("part_b")
-    a_val = float(a) if a is not None else None
-    b_val = float(b) if b is not None else None
-    parts_set = [v for v in (a_val, b_val) if v is not None]
-    total = round(sum(parts_set), 1) if parts_set else None
-    complete = a_val is not None and b_val is not None
-    unit = _unit("unit3")
-    target = unit["target_distinction"]
-    return {
-        **unit,
-        "parts": [
-            {"key": "part_a", "name": "Part A · PID + planning docs", "mark": a_val, "max": U3_PART_A_MAX},
-            {"key": "part_b", "name": "Part B · Checkpoint report + email", "mark": b_val, "max": U3_PART_B_MAX},
-        ],
-        "total": total,
-        "mark": total,
-        "complete": complete,
-        "grade": grade_for("unit3", total) if complete else None,
-        "target_gap": round(max(0.0, target - (total or 0)), 1),
+        **unit, "exam_window": " · ".join(dates),
+        "parts" if unit_id == "unit3" else "components": fields,
+        "total": total, "mark": total, "total_override": direct, "complete": complete,
+        "grade": grade_for(unit_id, total) if complete else None,
+        "target_gap": round(max(0.0, unit["target_distinction"] - (total or 0)), 1),
         "pct": round((total or 0) / unit["max_marks"] * 100, 1),
         "has_marks": total is not None,
     }
+
+
+def unit4_summary(conn: sqlite3.Connection) -> dict[str, Any]:
+    return _mark_summary(conn, "unit4")
+
+
+def unit3_summary(conn: sqlite3.Connection) -> dict[str, Any]:
+    return _mark_summary(conn, "unit3")
 
 
 def grades_payload(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -106,12 +91,16 @@ def grades_payload(conn: sqlite3.Connection) -> dict[str, Any]:
 # Exam sessions & calendar helpers
 # ---------------------------------------------------------------------------
 
-def exam_sessions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM exam_sessions ORDER BY sort ASC, date ASC").fetchall()
+def exam_sessions(conn: sqlite3.Connection, include_empty: bool = False) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT * FROM exam_sessions ORDER BY sort ASC" if include_empty else "SELECT * FROM exam_sessions ORDER BY date, start_time, sort").fetchall()
     out = []
     for r in rows:
         d = dict(r)
         d["code"] = _unit(d["unit_id"])["code"]
+        if not d["date"]:
+            if include_empty:
+                out.append({**d, "start_iso": "", "end_iso": ""})
+            continue
         start_dt = datetime.fromisoformat(f"{d['date']}T{d['start_time']}:00")
         end_dt = datetime.fromisoformat(f"{d['date']}T{d['end_time']}:00")
         d["start_iso"] = start_dt.isoformat()
@@ -128,7 +117,7 @@ def _paused(conn: sqlite3.Connection, day: str) -> bool:
 def _phase(conn: sqlite3.Connection, now: datetime) -> tuple[str, str]:
     sessions = exam_sessions(conn)
     if not sessions:
-        return "pre", "Exam sprint"
+        return "pre", "Units 3 & 4"
     u4 = [s for s in sessions if s["unit_id"] == "unit4"]
     u3 = [s for s in sessions if s["unit_id"] == "unit3"]
     first_u4 = datetime.fromisoformat(u4[0]["start_iso"]) if u4 else None

@@ -13,7 +13,7 @@ def test_health_dashboard_and_seed(client):
     assert h["storage"]["file_count"] >= 15
 
     d = client.get("/api/dashboard").json()
-    assert d["user_name"] == "danisyntax"
+    assert d["user_name"] == "Alex"
     assert len(d["sessions"]) == 5
     assert d["next_session"]["id"] == "u4-s1"
     assert d["next_session"]["code"] == "31771H"

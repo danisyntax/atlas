@@ -29,6 +29,10 @@ def _run_process(code: str, stdin_text: str, cwd: str, timeout: float = RUN_TIME
         "PYTHONDONTWRITEBYTECODE": "1",
         "LANG": "en_GB.UTF-8",
     }
+    if os.name == "nt":
+        # Python needs the Windows system directory even in an isolated child environment.
+        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ})
+        env.update(TEMP=cwd, TMP=cwd)
     started = time.monotonic()
     proc = subprocess.Popen(
         [sys.executable, "-I", "main.py"],
@@ -40,7 +44,7 @@ def _run_process(code: str, stdin_text: str, cwd: str, timeout: float = RUN_TIME
         encoding="utf-8",
         errors="replace",
         env=env,
-        start_new_session=True,
+        start_new_session=os.name != "nt",
     )
     timed_out = False
     try:

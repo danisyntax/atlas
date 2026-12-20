@@ -47,7 +47,7 @@ PY_EXAMS = {
     },
     "py-length": {
         "title": "Core — validating roof length",
-        "context": "Build the validation loop that was missing for width in your Unit 4 program. Keep asking until the user enters a number from 5 to 15 inclusive.",
+        "context": "Build a validation loop for a Unit 4 program. Keep asking until the user enters a number from 5 to 15 inclusive.",
         "key_facts": [
             "**Valid range:** 5–15 inclusive — decimals allowed; 5 and 15 are valid.",
             "**Not a number:** print `Please enter a number.` and re-ask.",
@@ -156,11 +156,13 @@ def seed_content_items(conn: sqlite3.Connection) -> None:
             )
 
 
-def seed_exam_sessions(conn: sqlite3.Connection) -> None:
+def seed_exam_sessions(conn: sqlite3.Connection, demo: bool) -> None:
     count = conn.execute("SELECT COUNT(*) AS n FROM exam_sessions").fetchone()["n"]
     if count:
         return
     for s in sc.EXAM_SESSIONS:
+        if not demo:
+            s = {**s, "date": "", "room": ""}
         conn.execute(
             "INSERT INTO exam_sessions(id, unit_id, label, part, date, start_time, end_time, room, sort) VALUES(?,?,?,?,?,?,?,?,?)",
             (s["id"], s["unit_id"], s["label"], s["part"], s["date"], s["start_time"], s["end_time"], s["room"], s["sort"]),
@@ -184,8 +186,14 @@ def seed_marks(conn: sqlite3.Connection) -> None:
             )
 
 
-def seed_settings(conn: sqlite3.Connection) -> None:
-    for key, value in sc.DEFAULT_SETTINGS.items():
+def seed_settings(conn: sqlite3.Connection, demo: bool, existing: bool) -> None:
+    defaults = dict(sc.DEFAULT_SETTINGS)
+    if existing or demo:
+        # Older installations defaulted to online and did not have a setup wizard.
+        defaults.update(setup_complete=True, ai_mode="online")
+    if demo:
+        defaults["user_name"] = "Alex"
+    for key, value in defaults.items():
         row = conn.execute("SELECT key FROM settings WHERE key=?", (key,)).fetchone()
         if row is None:
             set_setting(conn, key, value)
@@ -231,18 +239,23 @@ def seed_reviews(conn: sqlite3.Connection, refresh: bool = False) -> int:
     return created
 
 
-def init_db(run_library_seed: bool = True) -> dict[str, Any]:
+def init_db(run_library_seed: bool = False) -> dict[str, Any]:
     ensure_dirs()
     init_schema()
     result: dict[str, Any] = {}
     with get_db() as conn:
         prev_version = int(get_setting(conn, "last_seed_version", 0) or 0)
         seed_content_items(conn)
-        seed_exam_sessions(conn)
-        seed_marks(conn)
-        seed_settings(conn)
-        if run_library_seed:
+        # Sample submissions, scores and reviews belong only to the opt-in demo fixture.
+        demo = run_library_seed and not prev_version
+        seed_exam_sessions(conn, demo)
+        seed_settings(conn, demo, existing=bool(prev_version))
+        if demo:
+            seed_marks(conn)
             result["library"] = seed_library(conn)
-        result["reviews_seeded"] = seed_reviews(conn, refresh=prev_version < SEED_VERSION)
+        if demo or (prev_version < SEED_VERSION and conn.execute(
+            "SELECT 1 FROM exam_reviews WHERE kind='seeded' LIMIT 1"
+        ).fetchone()):
+            result["reviews_seeded"] = seed_reviews(conn, refresh=True)
         set_setting(conn, "last_seed_version", SEED_VERSION)
     return result

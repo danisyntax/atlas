@@ -132,7 +132,7 @@ def test_review_upload_creates_viewable_review_and_handles_no_key(client):
     # No key -> AI analysis returns a helpful ai_required state instead of failing
     a = client.post(f"/api/review/{rid}/analyse", json={"notes": "Examiner said validation missing"}).json()
     assert a["ai_required"] is True and a["analysed"] == 0
-    assert "Settings → AI" in a["message"] and "OpenCode API key" in a["message"]
+    assert "Settings → AI" in a["message"] and "API key" in a["message"]
     # Manual mistake works on the uploaded review
     add = client.post(f"/api/review/{rid}/mistakes", json={"topic": "Flowcharts", "question": "Missing loop", "what_happened": "No arrow back", "fix": "Loop to input", "marks_lost": 2}).json()
     assert add["mistake"]["status"] == "open"

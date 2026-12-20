@@ -11,12 +11,14 @@ import { useToast } from '../components/toast'
 import ScenarioBrief from '../components/ScenarioBrief'
 import { CheckStatusIcon, ErrorState, ScoreRing, Spinner } from '../components/ui'
 import { cls, formatWhen } from '../utils'
+import { modifierLabel, shortcutLabel, undoRedoAction } from '../platform'
 import type { GradeFeedback } from '../types'
 
 type PortSide = 'top' | 'right' | 'bottom' | 'left'
 type SidePref = PortSide | 'auto'
 interface FNode { id: string; type: string; label: string; x: number; y: number }
 interface FEdge { id: string; from: string; to: string; label: string; fromSide?: SidePref; toSide?: SidePref }
+interface GraphSnapshot { nodes: FNode[]; edges: FEdge[] }
 type PanelKey = 'brief' | 'scenarios' | 'inspector' | 'checks' | 'result' | 'history' | null
 
 const PORT_SIDES: PortSide[] = ['top', 'right', 'bottom', 'left']
@@ -388,7 +390,12 @@ export default function FlowchartLab() {
   const [panning, setPanning] = useState(false)
   const panRef = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean; pointerId: number } | null>(null)
   const spaceRef = useRef(false)
-  const dragRef = useRef<{ id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; k: number } | null>(null)
+  const dragRef = useRef<{ id: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; pushed: boolean; k: number } | null>(null)
+  const graphRef = useRef<GraphSnapshot>({ nodes: [], edges: [] })
+  graphRef.current = { nodes, edges }
+  const undoStackRef = useRef<GraphSnapshot[]>([])
+  const redoStackRef = useRef<GraphSnapshot[]>([])
+  const labelEditRef = useRef<{ key: string; time: number } | null>(null)
 
   const labRef = useRef<HTMLDivElement>(null)
   const [nativeFs, setNativeFs] = useState(false)
@@ -469,6 +476,10 @@ export default function FlowchartLab() {
       }
     } catch {}
     const initial = saved ?? starter
+    undoStackRef.current = []
+    redoStackRef.current = []
+    labelEditRef.current = null
+    graphRef.current = { nodes: initial.nodes, edges: initial.edges }
     setNodes(initial.nodes); setEdges(initial.edges)
     get(`/attempts?tool=flowchart&scenario_id=${encodeURIComponent(scenario.id)}&limit=8`).then((d) => {
       setAttempts(d.attempts || [])
@@ -555,10 +566,14 @@ export default function FlowchartLab() {
   }, [loaded, viewportEl])
 
   // Native wheel: two-finger scroll pans the sheet; Ctrl/Cmd+scroll (pinch) zooms at the cursor.
+  // Wheels over floating overlays (result checklist, checks, brief, inspector, bars) scroll what is under
+  // the pointer instead of panning the sheet behind it.
   useEffect(() => {
     const el = viewportEl
     if (!el) return
     const onWheel = (e: WheelEvent) => {
+      const target = e.target as Element | null
+      if (target?.closest?.('.flow-overlay')) return
       e.preventDefault()
       if (e.ctrlKey || e.metaKey) {
         const rect = el.getBoundingClientRect()
@@ -640,7 +655,65 @@ export default function FlowchartLab() {
     y: Math.max(-5000, Math.min(5000, Math.round(y / 10) * 10)),
   })
 
+  // Undo/redo history for graph edits (nodes, edges, labels). Pan/zoom stays untouched.
+  const pushUndo = useCallback(() => {
+    const current = graphRef.current
+    undoStackRef.current.push({ nodes: current.nodes, edges: current.edges })
+    if (undoStackRef.current.length > 100) undoStackRef.current.shift()
+    redoStackRef.current = []
+    labelEditRef.current = null
+  }, [])
+
+  const recordLabelUndo = useCallback((key: string) => {
+    const now = Date.now()
+    const last = labelEditRef.current
+    if (last && last.key === key && now - last.time <= 800) {
+      last.time = now
+      return
+    }
+    const current = graphRef.current
+    undoStackRef.current.push({ nodes: current.nodes, edges: current.edges })
+    if (undoStackRef.current.length > 100) undoStackRef.current.shift()
+    redoStackRef.current = []
+    labelEditRef.current = { key, time: now }
+  }, [])
+
+  const applySnapshot = useCallback((snap: GraphSnapshot) => {
+    graphRef.current = snap
+    edgesRef.current = snap.edges
+    labelEditRef.current = null
+    setNodes(snap.nodes)
+    setEdges(snap.edges)
+    setSelected((sel) => {
+      if (!sel) return sel
+      if (sel.type === 'node') return snap.nodes.some((n) => n.id === sel.id) ? sel : null
+      return snap.edges.some((e) => e.id === sel.id) ? sel : null
+    })
+    setLinkingFrom(null)
+    setHoverSnap(null)
+    setTempPos(null)
+  }, [])
+
+  const undo = useCallback(() => {
+    const previous = undoStackRef.current.pop()
+    if (!previous) return false
+    const current = graphRef.current
+    redoStackRef.current.push({ nodes: current.nodes, edges: current.edges })
+    applySnapshot(previous)
+    return true
+  }, [applySnapshot])
+
+  const redo = useCallback(() => {
+    const next = redoStackRef.current.pop()
+    if (!next) return false
+    const current = graphRef.current
+    undoStackRef.current.push({ nodes: current.nodes, edges: current.edges })
+    applySnapshot(next)
+    return true
+  }, [applySnapshot])
+
   const addNode = (type: string, defaultLabel: string) => {
+    pushUndo()
     if (linkingFrom) { setLinkingFrom(null); setHoverSnap(null); setTempPos(null) }
     const el = viewportEl
     const v = viewRef.current
@@ -660,17 +733,19 @@ export default function FlowchartLab() {
   }
 
   const deleteNode = useCallback((id: string) => {
+    pushUndo()
     setNodes((prev) => prev.filter((n) => n.id !== id))
     setEdges((prev) => prev.filter((e) => e.from !== id && e.to !== id))
     setSelected((sel) => (sel?.type === 'node' && sel.id === id ? null : sel))
     setLinkingFrom((lf) => (lf?.nodeId === id ? null : lf))
     setHoverSnap((hs) => (hs?.nodeId === id ? null : hs))
-  }, [])
+  }, [pushUndo])
 
   const deleteEdge = useCallback((id: string) => {
+    pushUndo()
     setEdges((prev) => prev.filter((e) => e.id !== id))
     setSelected((sel) => (sel?.type === 'edge' && sel.id === id ? null : sel))
-  }, [])
+  }, [pushUndo])
 
   const addEdge = useCallback((fromId: string, toId: string, reqFromSide?: PortSide, reqToSide?: PortSide) => {
     if (!fromId || !toId || fromId === toId) return false
@@ -695,12 +770,13 @@ export default function FlowchartLab() {
     const fromSide: SidePref = reqFromSide && reqFromSide !== auto.fromSide ? reqFromSide : 'auto'
     const toSide: SidePref = reqToSide && reqToSide !== auto.toSide ? reqToSide : 'auto'
     const edge: FEdge = { id: uid('e'), from: fromId, to: toId, label, fromSide, toSide }
+    pushUndo()
     const next = [...current, edge]
     edgesRef.current = next
     setEdges(next)
     setSelected({ type: 'edge', id: edge.id })
     return true
-  }, [nodeById, nodes, toast])
+  }, [nodeById, nodes, toast, pushUndo])
 
   const startPan = (e: React.PointerEvent) => {
     const v = viewRef.current
@@ -753,7 +829,7 @@ export default function FlowchartLab() {
     setSelected({ type: 'node', id: node.id })
     const target = e.currentTarget as HTMLElement
     try { target.setPointerCapture(e.pointerId) } catch {}
-    dragRef.current = { id: node.id, sx: e.clientX, sy: e.clientY, ox: node.x, oy: node.y, moved: false, k: viewRef.current.k }
+    dragRef.current = { id: node.id, sx: e.clientX, sy: e.clientY, ox: node.x, oy: node.y, moved: false, pushed: false, k: viewRef.current.k }
   }
 
   const handleNodePointerMove = (e: React.PointerEvent) => {
@@ -761,6 +837,7 @@ export default function FlowchartLab() {
     if (!d) return
     const dx = (e.clientX - d.sx) / d.k; const dy = (e.clientY - d.sy) / d.k
     if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return
+    if (!d.pushed) { d.pushed = true; pushUndo() }
     d.moved = true
     const pos = clampNode(d.ox + dx, d.oy + dy)
     setNodes((prev) => prev.map((n) => (n.id === d.id ? { ...n, x: pos.x, y: pos.y } : n)))
@@ -833,6 +910,12 @@ export default function FlowchartLab() {
         if (!el?.closest('button, a, [role="button"]')) e.preventDefault()
       }
       if (isTyping(e.target)) return
+      const historyAction = undoRedoAction(e)
+      if (historyAction) {
+        e.preventDefault()
+        if (historyAction === 'undo') undo(); else redo()
+        return
+      }
       if (e.key === 'Escape') {
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {})
@@ -858,15 +941,24 @@ export default function FlowchartLab() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [selected, deleteNode, deleteEdge, panel, focusMode, linkingFrom])
+  }, [selected, deleteNode, deleteEdge, panel, focusMode, linkingFrom, undo, redo])
 
-  const updateNodeLabel = (id: string, label: string) => setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, label } : n)))
-  const updateEdgeLabel = (id: string, label: string) => setEdges((prev) => prev.map((e) => (e.id === id ? { ...e, label } : e)))
-  const updateEdgeSides = (id: string, patch: { fromSide?: SidePref; toSide?: SidePref }) =>
+  const updateNodeLabel = (id: string, label: string) => {
+    recordLabelUndo('node:' + id)
+    setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, label } : n)))
+  }
+  const updateEdgeLabel = (id: string, label: string) => {
+    recordLabelUndo('edge:' + id)
+    setEdges((prev) => prev.map((e) => (e.id === id ? { ...e, label } : e)))
+  }
+  const updateEdgeSides = (id: string, patch: { fromSide?: SidePref; toSide?: SidePref }) => {
+    pushUndo()
     setEdges((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)))
+  }
 
   const reset = () => {
     if (!scenario) return
+    pushUndo()
     if (reviewMode && draft) {
       const source = cleanStarter(draft.nodes, draft.edges)
       setNodes(source.nodes); setEdges(source.edges)
@@ -874,7 +966,7 @@ export default function FlowchartLab() {
       try { localStorage.removeItem(`atlas:flow:review:${reviewId}`) } catch {}
       setPanel(null)
       window.setTimeout(() => fitView(source.nodes), 50)
-      toast('Reset to the flowchart you submitted')
+      toast(`Reset to your submission — ${shortcutLabel('Z')} to undo`)
       return
     }
     const starter = cleanStarter(scenario.starter_nodes || [], scenario.starter_edges || [])
@@ -883,7 +975,7 @@ export default function FlowchartLab() {
     try { localStorage.removeItem(`atlas:flow:${scenario.id}`) } catch {}
     setPanel(null)
     window.setTimeout(() => fitView(starter.nodes), 50)
-    toast('Canvas reset')
+    toast(`Canvas reset — ${shortcutLabel('Z')} to undo`)
   }
 
   const check = async () => {
@@ -909,6 +1001,7 @@ export default function FlowchartLab() {
 
   const loadAttempt = (a: any) => {
     const loadedData = cleanStarter(a.payload?.nodes || [], a.payload?.edges || [])
+    pushUndo()
     setNodes(loadedData.nodes); setEdges(loadedData.edges)
     setFeedback(a.feedback)
     setSelected(null); setLinkingFrom(null); setTempPos(null)
@@ -1112,7 +1205,7 @@ export default function FlowchartLab() {
           <div className="flow-empty-hint">
             <MousePointer2 />
             <strong>Empty sheet</strong>
-            <span>Tap a shape in the palette to add it. Drag the sheet to pan, Ctrl/⌘ + scroll to zoom.</span>
+            <span>Tap a shape in the palette to add it. Drag the sheet to pan, {modifierLabel()}+scroll to zoom.</span>
           </div>
         )}
         {linkingFrom && (
@@ -1211,7 +1304,7 @@ export default function FlowchartLab() {
                       <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating}>
                         {generating ? <Loader2 className="spin" /> : <Sparkles />} New scenario
                       </button>
-                      <p className="card-sub">Each new scenario generates fresh limits, area bands, prices and a linked Unit 3 project scenario.</p>
+                      <p className="card-sub">Each new scenario picks a Unit 4 past-paper topic (or a fresh solar variant) plus a linked Unit 3 project scenario.</p>
                     </>
                   )}
                 </div>
@@ -1222,7 +1315,7 @@ export default function FlowchartLab() {
                   <div className="inspector">
                     <div className="inspector-row"><span className={cls('badge', selectedNode.type === 'decision' ? 'orange' : selectedNode.type === 'io' ? 'unit4' : 'outline')}>{NODE_LABEL[selectedNode.type]}</span></div>
                     <label className="field-label">Label</label>
-                    <textarea className="textarea inspector-text" rows={selectedNode.type === 'decision' ? 2 : 2} value={selectedNode.label} onChange={(e) => updateNodeLabel(selectedNode.id, e.target.value)} placeholder="Type the shape label…" />
+                    <textarea className="textarea inspector-text" rows={selectedNode.type === 'decision' ? 2 : 2} value={selectedNode.label} onChange={(e) => updateNodeLabel(selectedNode.id, e.target.value)} onBlur={() => { labelEditRef.current = null }} placeholder="Type the shape label…" />
                     {selectedNode.type === 'decision' && <p className="hint-text">Decision wording: e.g. <code>length ≥ 5 AND length ≤ 15?</code>. It needs two outgoing edges labelled <strong>Yes</strong> and <strong>No</strong>.</p>}
                     {selectedNode.type === 'io' && <p className="hint-text">Start the label with INPUT or OUTPUT, e.g. <code>INPUT roofLength</code>.</p>}
                     {selectedNode.type === 'process' && <p className="hint-text">Show the calculation or assignment, e.g. <code>area ← length × width</code>.</p>}
@@ -1239,7 +1332,7 @@ export default function FlowchartLab() {
                   <div className="inspector">
                     <div className="inspector-row"><span className="badge unit4"><Unlink size={12} /> {nodeById[selectedEdge.from]?.label || '?'} → {nodeById[selectedEdge.to]?.label || '?'}</span></div>
                     <label className="field-label">Exit label</label>
-                    <input className="input" value={selectedEdge.label} onChange={(e) => updateEdgeLabel(selectedEdge.id, e.target.value)} placeholder="e.g. Yes / No" />
+                    <input className="input" value={selectedEdge.label} onChange={(e) => updateEdgeLabel(selectedEdge.id, e.target.value)} onBlur={() => { labelEditRef.current = null }} placeholder="e.g. Yes / No" />
                     <div className="quick-label-row">
                       <button className="btn btn-secondary btn-sm" onClick={() => updateEdgeLabel(selectedEdge.id, 'Yes')}>Yes</button>
                       <button className="btn btn-secondary btn-sm" onClick={() => updateEdgeLabel(selectedEdge.id, 'No')}>No</button>
@@ -1280,7 +1373,7 @@ export default function FlowchartLab() {
                       </div>
                     ))}
                   </div>
-                  <p className="hint-text" style={{ marginTop: 10 }}>{allLiveOk ? 'Structure looks clean. Press Check my work for the full scenario rubric.' : 'These are quick structure checks. The full check also tests validation, bands, price formula and outputs.'}</p>
+                  <p className="hint-text" style={{ marginTop: 10 }}>{allLiveOk ? 'Structure looks clean. Press Check my work for the full scenario rubric.' : 'These are quick structure checks. The full check also tests validation, calculations, scenario requirements and outputs.'}</p>
                 </>
               )}
 
@@ -1320,7 +1413,7 @@ export default function FlowchartLab() {
                   <div className="feedback-empty compact-empty">
                     <div className="feedback-empty-art"><Target /></div>
                     <h2>Check my work</h2>
-                    <p>Atlas checks BCS structure, validation decisions, retry loops, area calculation, all four bands, the price formula and outputs — then scores it 1–10 with exact fixes.</p>
+                    <p>Atlas checks BCS structure, validation decisions, calculations, scenario requirements and outputs — then scores it 1–10 with exact fixes.</p>
                     <button className="btn btn-primary" onClick={check} disabled={checking}>{checking ? <Loader2 className="spin" /> : <ShieldCheck />} Check my work</button>
                   </div>
                 )
@@ -1349,6 +1442,7 @@ export default function FlowchartLab() {
             <textarea
               className="edit-pill-input" rows={selectedNode.label.includes('\n') ? 2 : 1} value={selectedNode.label}
               onChange={(e) => updateNodeLabel(selectedNode.id, e.target.value)}
+              onBlur={() => { labelEditRef.current = null }}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() } }}
               placeholder="Type the shape label…" aria-label="Shape label"
             />
@@ -1364,6 +1458,7 @@ export default function FlowchartLab() {
             <input
               className="edit-pill-input" value={selectedEdge.label}
               onChange={(e) => updateEdgeLabel(selectedEdge.id, e.target.value)}
+              onBlur={() => { labelEditRef.current = null }}
               onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
               placeholder="e.g. Yes / No" aria-label="Connection label"
             />
@@ -1386,7 +1481,7 @@ export default function FlowchartLab() {
         </div>
 
         <div className="flow-overlay flow-hint" onPointerDown={(e) => e.stopPropagation()}>
-          <MousePointer2 size={13} /> <span>Drag sheet to pan · Ctrl/⌘+scroll to zoom · drag any side dot to connect</span>
+          <MousePointer2 size={13} /> <span>Drag sheet to pan · {modifierLabel()}+scroll to zoom · drag any side dot to connect</span>
         </div>
       </div>
     </div>

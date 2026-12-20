@@ -145,15 +145,17 @@ def test_generated_unit3_scenario_shape():
 
 
 def test_generated_bundle_endpoint_and_persistence(client):
-    r = client.post("/api/practice/generate", json={"tool": "exam", "seed": 777}).json()
+    r = client.post("/api/practice/generate", json={"tool": "exam", "template": "solar-quotation", "seed": 777}).json()
     b = r["scenario"]
+    assert b["template"] == "solar-quotation"
     assert b["id"].endswith("-exam") and b["unit4"]["flow_id"].endswith("-flow")
     assert b["unit4"]["testplan_id"].endswith("-testplan") and b["unit4"]["python_id"].endswith("-python")
-    assert [t["marks"] for t in b["unit4"]["tasks"]] == [10, 10]
+    assert [t["marks"] for t in b["unit4"]["tasks"]] == [10, 10, 6, 30, 12]
     assert [t["marks"] for t in b["unit3"]["tasks"]] == [22, 14, 8, 22]
     exam = client.get("/api/practice/exam").json()
     assert any(x["id"] == b["id"] for x in exam["bundles"])
     assert len(exam["questions"]) == 6
+    assert "past_papers" in exam and len(exam["past_papers"]["topics"]) >= 15
     # The generated scenarios are listed in each lab and can be checked.
     flows = client.get("/api/practice/flowchart/scenarios").json()["scenarios"]
     gen_flow = next(x for x in flows if x["id"] == b["unit4"]["flow_id"])
@@ -167,11 +169,107 @@ def test_generated_bundle_endpoint_and_persistence(client):
     pr = client.post("/api/practice/python/check", json={"scenario_id": gen_py["id"], "code": reference}).json()
     assert pr["score"] == 10, pr
     # Generating via a specific tool returns that scenario (all three lab tools).
-    rr = client.post("/api/practice/generate", json={"tool": "testplan", "seed": 5}).json()
+    rr = client.post("/api/practice/generate", json={"tool": "testplan", "template": "solar-quotation", "seed": 5}).json()
     assert rr["scenario"]["id"].endswith("-testplan")
     assert "exam" in rr["scenario"] and rr["scenario"]["exam"]["bands"]
-    rf = client.post("/api/practice/generate", json={"tool": "flowchart", "seed": 5}).json()
+    rf = client.post("/api/practice/generate", json={"tool": "flowchart", "template": "solar-quotation", "seed": 5}).json()
     assert rf["scenario"]["id"].endswith("-flow") and rf["scenario"]["generated"] is True
-    rp = client.post("/api/practice/generate", json={"tool": "python", "seed": 5}).json()
+    rp = client.post("/api/practice/generate", json={"tool": "python", "template": "solar-quotation", "seed": 5}).json()
     assert rp["scenario"]["id"].endswith("-python") and rp["scenario"]["exam"]["key_facts"]
     assert client.post("/api/practice/generate", json={"tool": "nope"}).status_code == 400
+
+
+def test_generator_rotates_through_general_past_paper_scenarios(client):
+    from app.past_papers import TEMPLATE_FACTORIES
+
+    seen: list[str] = []
+    for i in range(len(TEMPLATE_FACTORIES)):
+        r = client.post("/api/practice/generate", json={"tool": "exam", "seed": 100 + i})
+        assert r.status_code == 200, r.text
+        b = r.json()["scenario"]
+        seen.append(b["template"])
+        assert b["unit4"]["flow_id"].endswith("-flow") and b["unit4"]["testplan_id"].endswith("-testplan")
+        assert len(b["unit4"]["key_facts"]) >= 3
+        assert len(b["unit4"]["tasks"]) == 5 and sum(t["marks"] for t in b["unit4"]["tasks"]) == 68
+    # Least-used rotation guarantees every built-in topic appears in one cycle, never solar-only.
+    assert set(seen) == set(TEMPLATE_FACTORIES)
+    assert all(a != b for a, b in zip(seen, seen[1:]))
+    assert seen.count("solar-quotation") == 1
+
+
+def test_past_paper_templates_generate_valid_bundles_and_labs(client):
+    from app.past_papers import TEMPLATE_FACTORIES
+
+    for key in TEMPLATE_FACTORIES:
+        r = client.post("/api/practice/generate", json={"tool": "exam", "template": key, "seed": 42})
+        assert r.status_code == 200, (key, r.text)
+        b = r.json()["scenario"]
+        assert b["template"] == key and b["unit4"]["flow_id"] and b["unit4"]["testplan_id"]
+        flow = next(x for x in client.get("/api/practice/flowchart/scenarios").json()["scenarios"] if x["id"] == b["unit4"]["flow_id"])
+        tp = next(x for x in client.get("/api/practice/testplan/scenarios").json()["scenarios"] if x["id"] == b["unit4"]["testplan_id"])
+        if key == "solar-quotation":
+            assert b["unit4"]["python_id"].endswith("-python")
+        elif key in ("maths-quiz", "typing-speed"):
+            assert b["unit4"]["python_id"] == ""
+        else:
+            assert b["unit4"]["python_id"].endswith("-python")
+            py = next(x for x in client.get("/api/practice/python/scenarios").json()["scenarios"] if x["id"] == b["unit4"]["python_id"])
+            assert py["tests"] and py["static_checks"] and py["exam"]["key_facts"]
+            pr = client.post("/api/practice/python/check", json={"scenario_id": py["id"], "code": ""}).json()
+            assert pr["score"] == 0 and pr["test_results"]
+        # Checking an empty/start-only attempt must respond with structured feedback.
+        fr = client.post("/api/practice/flowchart/check", json={"scenario_id": flow["id"], "nodes": flow["starter_nodes"], "edges": []}).json()
+        assert fr["score"] == 1 and "checks" in fr
+        tr = client.post("/api/practice/testplan/check", json={"scenario_id": tp["id"], "rows": tp["starter_rows"]}).json()
+        assert tr["score"] == 0 and "checks" in tr
+
+
+def test_currency_reference_flowchart_and_testplan_score_10(client):
+    r = client.post("/api/practice/generate", json={"tool": "exam", "template": "currency-exchange", "seed": 9}).json()
+    b = r["scenario"]
+    flow_id, tp_id = b["unit4"]["flow_id"], b["unit4"]["testplan_id"]
+    nodes = [
+        {"id": "s", "type": "start", "label": "START"},
+        {"id": "amt", "type": "io", "label": "INPUT GBP amount"},
+        {"id": "cur", "type": "io", "label": "INPUT currency USD/EUR/BRL/JPY/TRY"},
+        {"id": "limit", "type": "decision", "label": "GBP amount > 0 AND <= 2500 valid?"},
+        {"id": "err", "type": "io", "label": "OUTPUT error: amount must be 0-2500"},
+        {"id": "rate", "type": "process", "label": "rate = exchange rate for chosen currency"},
+        {"id": "conv", "type": "process", "label": "converted = GBP amount × exchange rate"},
+        {"id": "fee", "type": "process", "label": "fee = 3.5% / 3% / 2.5% / 2% / 1.5% tier"},
+        {"id": "staff", "type": "decision", "label": "Customer is a staff member?"},
+        {"id": "disc", "type": "process", "label": "discount = 5% of total cost"},
+        {"id": "out", "type": "io", "label": "OUTPUT converted amount, fee, discount and total cost"},
+        {"id": "e", "type": "end", "label": "END"},
+    ]
+    edges = [
+        {"id": "1", "from": "s", "to": "amt", "label": ""},
+        {"id": "2", "from": "amt", "to": "cur", "label": ""},
+        {"id": "3", "from": "cur", "to": "limit", "label": ""},
+        {"id": "4", "from": "limit", "to": "rate", "label": "Yes"},
+        {"id": "5", "from": "limit", "to": "err", "label": "No"},
+        {"id": "6", "from": "err", "to": "amt", "label": ""},
+        {"id": "7", "from": "rate", "to": "conv", "label": ""},
+        {"id": "8", "from": "conv", "to": "fee", "label": ""},
+        {"id": "9", "from": "fee", "to": "staff", "label": ""},
+        {"id": "10", "from": "staff", "to": "disc", "label": "Yes"},
+        {"id": "11", "from": "staff", "to": "out", "label": "No"},
+        {"id": "12", "from": "disc", "to": "out", "label": ""},
+        {"id": "13", "from": "out", "to": "e", "label": ""},
+    ]
+    fr = client.post("/api/practice/flowchart/check", json={"scenario_id": flow_id, "nodes": nodes, "edges": edges}).json()
+    assert fr["score"] == 10, [c for c in fr["checks"] if c["status"] != "pass"]
+    rows = [
+        {"type": "normal", "purpose": "Normal USD conversion 2000 GBP", "data": "2000 GBP USD no staff", "expected": "Converted $2800.00, fee £40.00, discount £0.00, total £2040.00"},
+        {"type": "normal", "purpose": "Normal EUR conversion 500 GBP", "data": "500 GBP EUR", "expected": "Converted €570.00, fee £15.00, total £515.00"},
+        {"type": "normal", "purpose": "Staff member discount on USD order", "data": "2000 GBP USD staff yes", "expected": "5% staff discount £102.00, total £1938.00"},
+        {"type": "normal", "purpose": "JPY conversion at lower fee tier", "data": "1500 GBP JPY", "expected": "Converted ¥226575.00, fee 2% £30.00, total £1530.00"},
+        {"type": "extreme", "purpose": "Boundary £300 uses 3.5% fee tier", "data": "300 GBP USD", "expected": "Converted $420.00, fee £10.50, total £310.50"},
+        {"type": "extreme", "purpose": "Maximum £2500 limit accepted", "data": "2500 GBP EUR", "expected": "Converted €2850.00, fee 1.5% £37.50, total £2537.50"},
+        {"type": "extreme", "purpose": "Boundary £2000 uses 2% fee tier", "data": "2000 GBP JPY", "expected": "Converted ¥302100.00, fee £40.00, total £2040.00"},
+        {"type": "abnormal", "purpose": "Amount over the 2500 maximum limit", "data": "3000 GBP USD", "expected": "Error: amount must be between 0 and 2500, rejected"},
+        {"type": "abnormal", "purpose": "Non-numeric currency amount abc", "data": "abc GBP USD", "expected": "Error: please enter a number, non-numeric rejected"},
+        {"type": "abnormal", "purpose": "Unknown currency code", "data": "100 GBP XYZ", "expected": "Error: unknown currency rejected"},
+    ]
+    tr = client.post("/api/practice/testplan/check", json={"scenario_id": tp_id, "rows": rows}).json()
+    assert tr["score"] == 10, [c for c in tr["checks"] if c["status"] != "pass"]

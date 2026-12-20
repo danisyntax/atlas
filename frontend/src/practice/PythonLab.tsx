@@ -2,14 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import CodeMirror from '@uiw/react-codemirror'
 import { python } from '@codemirror/lang-python'
-import { EditorView } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
+import { redo, undo } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import {
   AlertCircle, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, Code2, History, Loader2, Play, RotateCcw, ShieldCheck,
-  Sparkles, Target, Terminal, Timer, XCircle,
+  Sparkles, Target, Terminal, Timer, Undo2, X, XCircle,
 } from 'lucide-react'
 import { get, post } from '../api'
+import { shortcutLabel } from '../platform'
 import { useTheme } from '../theme'
 import { useToast } from '../components/toast'
 import ScenarioBrief from '../components/ScenarioBrief'
@@ -53,6 +55,16 @@ function makeEditorTheme(dark: boolean) {
   return [theme, syntaxHighlighting(highlight)]
 }
 
+// Accept the usual undo/redo chords on every keyboard layout and OS (Cmd/Ctrl+Z, Shift+Z, Y).
+const undoRedoKeys = keymap.of([
+  { key: 'Mod-z', run: undo, preventDefault: true },
+  { key: 'Ctrl-z', run: undo, preventDefault: true },
+  { key: 'Mod-Shift-z', run: redo, preventDefault: true },
+  { key: 'Ctrl-Shift-z', run: redo, preventDefault: true },
+  { key: 'Mod-y', run: redo, preventDefault: true },
+  { key: 'Ctrl-y', run: redo, preventDefault: true },
+])
+
 export default function PythonLab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { resolved } = useTheme()
@@ -61,6 +73,7 @@ export default function PythonLab() {
   const [latest, setLatest] = useState<Record<string, any>>({})
   const [activeId, setActiveId] = useState(searchParams.get('scenario') || 'py-bands')
   const [code, setCode] = useState('')
+  const [clearedCode, setClearedCode] = useState<string | null>(null)
   const [stdin, setStdin] = useState('')
   const [running, setRunning] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -98,6 +111,9 @@ export default function PythonLab() {
     setRunResult(null)
     let draft: string | null = null
     try { draft = localStorage.getItem(`atlas:python:${scenario.id}`) } catch {}
+    let backup: string | null = null
+    try { backup = localStorage.getItem(`atlas:python:${scenario.id}:reset`) } catch {}
+    setClearedCode(backup)
     setCode(draft ?? scenario.starter ?? '')
     get(`/attempts?tool=python&scenario_id=${encodeURIComponent(scenario.id)}&limit=8`).then((d) => {
       setAttempts(d.attempts || [])
@@ -111,7 +127,7 @@ export default function PythonLab() {
     try { localStorage.setItem(`atlas:python:${scenario.id}`, code) } catch {}
   }, [code, scenario?.id, loaded])
 
-  const extensions = useMemo(() => [python(), ...makeEditorTheme(resolved === 'dark')], [resolved])
+  const extensions = useMemo(() => [python(), undoRedoKeys, ...makeEditorTheme(resolved === 'dark')], [resolved])
 
   const selectScenario = (id: string) => {
     const next = new URLSearchParams(searchParams)
@@ -138,11 +154,32 @@ export default function PythonLab() {
 
   const resetCode = () => {
     if (!scenario) return
-    setCode(scenario.starter ?? '')
+    const starter = scenario.starter ?? ''
+    if (code !== starter) {
+      setClearedCode(code)
+      try { localStorage.setItem(`atlas:python:${scenario.id}:reset`, code) } catch {}
+    }
+    setCode(starter)
     setFeedback(null)
     setRunResult(null)
     try { localStorage.removeItem(`atlas:python:${scenario.id}`) } catch {}
-    toast('Starter code restored')
+    toast(code !== starter ? 'Starter code restored — Restore previous code brings your work back' : 'Starter code restored')
+  }
+
+  const restoreClearedCode = () => {
+    if (!scenario || clearedCode === null) return
+    setCode(clearedCode)
+    setClearedCode(null)
+    setFeedback(null)
+    setRunResult(null)
+    try { localStorage.removeItem(`atlas:python:${scenario.id}:reset`) } catch {}
+    toast('Previous code restored')
+  }
+
+  const dismissClearedCode = () => {
+    if (!scenario) return
+    setClearedCode(null)
+    try { localStorage.removeItem(`atlas:python:${scenario.id}:reset`) } catch {}
   }
 
   const run = useCallback(async () => {
@@ -214,7 +251,7 @@ export default function PythonLab() {
               </button>
             ))}
           </div>
-          <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating} title="Create a fresh Python scenario with new bands and prices">
+          <button className="btn btn-secondary btn-sm generate-btn" onClick={generateNew} disabled={generating} title="Create a fresh Python scenario from the Unit 4 past-paper bank">
             {generating ? <Loader2 className="spin" /> : <Sparkles />} New scenario
           </button>
         </div>
@@ -253,7 +290,15 @@ export default function PythonLab() {
           <div className="ide-topbar">
             <div className="ide-tab"><span className="dot" style={{ background: '#5ee07f' }} /> solution.py</div>
             <div className="ide-actions">
-              <span className="ide-hint">⌘↵ check</span>
+              <span className="ide-hint">{shortcutLabel('↵')} check</span>
+              {clearedCode !== null && (
+                <span className="restore-clear-group">
+                  <button type="button" className="btn btn-secondary btn-sm restore-cleared-btn" onClick={restoreClearedCode} title="Bring back your code from before the reset">
+                    <Undo2 /> Restore previous code
+                  </button>
+                  <button type="button" className="icon-btn" onClick={dismissClearedCode} title="Dismiss restore" aria-label="Dismiss restore"><X /></button>
+                </span>
+              )}
               <button className="btn btn-ghost btn-sm" onClick={resetCode}><RotateCcw /> Reset starter</button>
               <button className="btn btn-secondary btn-sm" onClick={run} disabled={running}>{running ? <Loader2 className="spin" /> : <Play />} Run</button>
               <button className="btn btn-primary btn-sm" onClick={check} disabled={checking}>{checking ? <Loader2 className="spin" /> : <ShieldCheck />} Check my work</button>
@@ -325,7 +370,7 @@ export default function PythonLab() {
                 <p>Press <strong>Check my work</strong> and Atlas runs your code against the scenario’s tests, checks the required logic, and tells you exactly what to fix next.</p>
                 <div className="feedback-empty-tips">
                   <span><CheckCircle2 size={14} /> Hidden edge cases & exact output formats</span>
-                  <span><CheckCircle2 size={14} /> Loops, ValueError, if/elif, file append</span>
+                  <span><CheckCircle2 size={14} /> Input parsing, validation, calculations, output format</span>
                   <span><CheckCircle2 size={14} /> Every attempt saved with your code</span>
                 </div>
               </div>

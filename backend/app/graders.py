@@ -208,6 +208,9 @@ def grade_flowchart(scenario: dict[str, Any], nodes: list[dict], edges: list[dic
         structure_notes.append("No decision diamonds yet.")
     structure_detail = "Valid structure: labelled shapes, decisions with Yes/No exits, no dead ends." if structure_ok else " ".join(structure_notes[:4])
 
+    if scenario.get("rubric") and scenario.get("template") != "solar-quotation":
+        return _grade_rubric_flowchart(scenario, nodes, edges, by_type, structure_ok, structure_detail)
+
     if scenario["id"] == "validated-age":
         checks: list[dict[str, Any]] = []
         checks.append(_check("structure", "Clean BCS structure (Start, End, labels, decisions)", 1.0 if structure_ok else 0.0, 2.0,
@@ -359,6 +362,56 @@ def grade_flowchart(scenario: dict[str, Any], nodes: list[dict], edges: list[dic
     return _finish_score(checks, nodes, structure_ok, scenario, cap_if_structure=4)
 
 
+def _grade_rubric_flowchart(
+    scenario: dict[str, Any],
+    nodes: list[dict],
+    edges: list[dict],
+    by_type: dict[str, list[dict]],
+    structure_ok: bool,
+    structure_detail: str,
+) -> dict[str, Any]:
+    """Rubric-driven flowchart grading for past-paper scenarios.
+
+    Each rubric check lists regex patterns that must appear in the labels of
+    shapes in a given scope (all / io / process / decision).  Partial credit is
+    awarded per matched pattern so feedback stays specific.
+    """
+    checks: list[dict[str, Any]] = [
+        _check(
+            "structure", "Clean BCS structure (Start/End, labels, Yes/No exits, no dead ends)",
+            1.0 if structure_ok else 0.0, 2.0,
+            "Every shape labelled & connected; every decision has one Yes + one No exit; no dead ends; all paths reach END.",
+            structure_detail,
+        )
+    ]
+
+    def scope_text(scope: str) -> str:
+        if scope == "io":
+            pool = by_type["io"] + by_type["document"]
+        elif scope == "process":
+            pool = by_type["process"] + by_type["document"]
+        elif scope == "decision":
+            pool = by_type["decision"]
+        else:
+            pool = nodes
+        return " ".join(n.get("label", "") for n in pool)
+
+    for item in scenario.get("rubric") or []:
+        scope = item.get("scope", "all")
+        text = scope_text(scope)
+        patterns = [str(p) for p in item.get("patterns", []) if str(p)]
+        matched = [p for p in patterns if re.search(p, text, re.I)]
+        got = len(matched) / len(patterns) if patterns else 0.0
+        weight = float(item.get("weight", 1.0))
+        detail = (
+            f"Shown in the {scope if scope != 'all' else 'flowchart'} labels."
+            if got >= 1
+            else (f"Partially shown ({len(matched)}/{len(patterns)} required details)." if got > 0 else "Missing from the flowchart.")
+        )
+        checks.append(_check(str(item.get("id", f"rubric_{len(checks)}")), str(item.get("label", "Scenario requirement")), got, weight, str(item.get("hint", "")), detail))
+    return _finish_score(checks, nodes, structure_ok, scenario, cap_if_structure=4)
+
+
 def _finish_score(checks: list[dict[str, Any]], nodes: list[dict], structure_ok: bool, scenario: dict[str, Any], cap_if_structure: int) -> dict[str, Any]:
     total_weight = sum(c["weight"] for c in checks) or 1.0
     raw = sum(c["got"] * c["weight"] for c in checks) / total_weight * 10.0
@@ -411,6 +464,9 @@ def grade_testplan(scenario: dict[str, Any], rows: list[dict[str, Any]]) -> dict
     all_data = " ".join(r["data"] for r in clean_rows)
     all_expected = " ".join(r["expected"] for r in clean_rows)
     all_purpose = " ".join(r["purpose"] for r in clean_rows)
+
+    if scenario.get("plan_rubric") and scenario.get("template") != "solar-quotation":
+        return _grade_rubric_testplan(scenario, clean_rows, types_present)
 
     params = scenario.get("params") or DEFAULT_SOLAR_PARAMS
     lmin, lmax = float(params["length"]["min"]), float(params["length"]["max"])
@@ -549,6 +605,76 @@ def grade_testplan(scenario: dict[str, Any], rows: list[dict[str, Any]]) -> dict
                          f"{good_rows}/{max(1, len(rows_with_content))} rows are specific enough."))
 
     total_weight = sum(c["weight"] for c in checks)
+    raw = sum(c["got"] * c["weight"] for c in checks) / total_weight * 10
+    score = 0 if not rows_with_content else max(1, min(10, int(round(raw))))
+    return {
+        "score": score, "raw_score": round(raw, 2), "band": _band_for(score), "checks": checks,
+        "passed": sum(1 for c in checks if c["status"] == "pass"), "total_checks": len(checks),
+        "summary": _summary_from_checks(score, checks),
+    }
+
+
+def _grade_rubric_testplan(scenario: dict[str, Any], clean_rows: list[dict[str, Any]], types_present: set[str]) -> dict[str, Any]:
+    rubric = scenario.get("plan_rubric") or {}
+    rows_with_content = [r for r in clean_rows if (r["purpose"] or r["data"] or r["expected"])]
+    checks: list[dict[str, Any]] = []
+
+    got_cov = 0.5 * (1.0 if {"normal", "abnormal", "extreme"} <= types_present else len(types_present & {"normal", "abnormal", "extreme"}) / 3)
+    got_cov += 0.5 * (1.0 if len(rows_with_content) >= 8 else min(1.0, len(rows_with_content) / 8))
+    checks.append(_check("coverage", "At least 8 tests with normal, abnormal and extreme data", got_cov, 1.0,
+                         "Aim for 8+ rows and choose actual types (normal / abnormal / extreme) — all three must appear.",
+                         f"{len(rows_with_content)} filled rows · types present: {', '.join(sorted(types_present)) or 'none'}."))
+
+    for case in rubric.get("cases") or []:
+        pattern = str(case.get("pattern") or "")
+        if not pattern:
+            continue
+        found_at = 0
+        for idx, r in enumerate(clean_rows, 1):
+            hay = " ".join([r["purpose"], r["data"], r["expected"], r["actual"], r["comments"]])
+            if re.search(pattern, hay, re.I):
+                found_at = r.get("n", idx)
+                break
+        detail = f"Matched by row {found_at}." if found_at else "No row covers this yet — add a specific test."
+        checks.append(_check(
+            str(case.get("id") or f"case_{len(checks)}"), str(case.get("label") or "Required test case"),
+            1.0 if found_at else 0.0, float(case.get("weight", 1.0)),
+            str(case.get("hint") or "Add a test that covers this scenario requirement."), detail,
+        ))
+
+    # Every plan should test invalid/non-numeric data where the program reads input.
+    bad_rows = [
+        r for r in clean_rows
+        if re.search(r"\b(abc|xyz|text|letters?|non[- ]?numeric|not a number|word|hello|invalid|negative|-\d)\b", r["data"] + " " + r["purpose"], re.I)
+        and re.search(r"error|reject|re-?prompt|please|must|invalid|message|number|between|again|not accept", r["expected"] + " " + r["comments"], re.I)
+    ]
+    checks.append(_check("bad_type", "Abnormal test for bad data type / invalid input", 1.0 if bad_rows else 0.0, 1.0,
+                         "Add an abnormal row with data such as 'abc' or an invalid option and a clear error/re-prompt expected result.",
+                         f"{len(bad_rows)} invalid-data row(s) found." if bad_rows else "No row tests invalid data with an error expectation."))
+
+    boundary_tokens = [str(b) for b in rubric.get("boundaries") or [] if str(b)]
+    if boundary_tokens:
+        extreme_rows = [r for r in clean_rows if r["type"] == "extreme"]
+        pattern = "|".join(re.escape(b) for b in boundary_tokens)
+        boundary_hit = bool(extreme_rows) and any(re.search(pattern, (r["data"] + " " + r["purpose"] + " " + r["expected"]).lower()) for r in extreme_rows)
+        got = (0.5 if extreme_rows else 0.0) + (0.5 if boundary_hit else 0.0)
+        checks.append(_check("boundaries", "Extreme boundary tests at the scenario limits", got, 1.0,
+                             f"Mark boundary rows as 'Extreme' and use limit values such as {', '.join(boundary_tokens[:6])}.",
+                             f"{len(extreme_rows)} extreme row(s) · boundary value {'found' if boundary_hit else 'not found'}."))
+
+    generic = {"", "error", "error message", "works", "it works", "correct", "ok", "pass", "success", "no errors", "works correctly", "valid", "invalid"}
+    good_rows = 0
+    for r in rows_with_content:
+        exp_l = r["expected"].lower().strip(" .")
+        specific_exp = len(r["expected"]) >= 10 and exp_l not in generic and bool(re.search(r"\d|[£]|error|reject|accept|prompt|quote|total|must|valid|invalid|message|record", exp_l))
+        specific_purpose = len(r["purpose"]) >= 8 and not _has_placeholder(r["purpose"])
+        if specific_exp and specific_purpose:
+            good_rows += 1
+    checks.append(_check("specificity", "Specific purposes and expected results (not 'error' / 'works')", good_rows / max(1, len(rows_with_content)), 0.5,
+                         "Give every row a clear purpose and a specific expected result with exact values/messages.",
+                         f"{good_rows}/{max(1, len(rows_with_content))} rows are specific enough."))
+
+    total_weight = sum(c["weight"] for c in checks) or 1.0
     raw = sum(c["got"] * c["weight"] for c in checks) / total_weight * 10
     score = 0 if not rows_with_content else max(1, min(10, int(round(raw))))
     return {
