@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import CodeMirror from '@uiw/react-codemirror'
 import { python } from '@codemirror/lang-python'
-import { EditorView } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
+import { redo, undo } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
 import {
@@ -10,6 +11,7 @@ import {
   Sparkles, Target, Terminal, Timer, XCircle,
 } from 'lucide-react'
 import { get, post } from '../api'
+import { shortcutLabel } from '../platform'
 import { useTheme } from '../theme'
 import { useToast } from '../components/toast'
 import ScenarioBrief from '../components/ScenarioBrief'
@@ -52,6 +54,16 @@ function makeEditorTheme(dark: boolean) {
   ])
   return [theme, syntaxHighlighting(highlight)]
 }
+
+// Accept the usual undo/redo chords on every keyboard layout and OS (Cmd/Ctrl+Z, Shift+Z, Y).
+const undoRedoKeys = keymap.of([
+  { key: 'Mod-z', run: undo, preventDefault: true },
+  { key: 'Ctrl-z', run: undo, preventDefault: true },
+  { key: 'Mod-Shift-z', run: redo, preventDefault: true },
+  { key: 'Ctrl-Shift-z', run: redo, preventDefault: true },
+  { key: 'Mod-y', run: redo, preventDefault: true },
+  { key: 'Ctrl-y', run: redo, preventDefault: true },
+])
 
 export default function PythonLab() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -111,7 +123,7 @@ export default function PythonLab() {
     try { localStorage.setItem(`atlas:python:${scenario.id}`, code) } catch {}
   }, [code, scenario?.id, loaded])
 
-  const extensions = useMemo(() => [python(), ...makeEditorTheme(resolved === 'dark')], [resolved])
+  const extensions = useMemo(() => [python(), undoRedoKeys, ...makeEditorTheme(resolved === 'dark')], [resolved])
 
   const selectScenario = (id: string) => {
     const next = new URLSearchParams(searchParams)
@@ -253,7 +265,7 @@ export default function PythonLab() {
           <div className="ide-topbar">
             <div className="ide-tab"><span className="dot" style={{ background: '#5ee07f' }} /> solution.py</div>
             <div className="ide-actions">
-              <span className="ide-hint">⌘↵ check</span>
+              <span className="ide-hint">{shortcutLabel('↵')} check</span>
               <button className="btn btn-ghost btn-sm" onClick={resetCode}><RotateCcw /> Reset starter</button>
               <button className="btn btn-secondary btn-sm" onClick={run} disabled={running}>{running ? <Loader2 className="spin" /> : <Play />} Run</button>
               <button className="btn btn-primary btn-sm" onClick={check} disabled={checking}>{checking ? <Loader2 className="spin" /> : <ShieldCheck />} Check my work</button>

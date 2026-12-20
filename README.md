@@ -150,6 +150,13 @@ The **sidebar can be minimised** to a 78 px icon rail with the button beside the
 | **Grades** | Units 3 & 4 only. Enter a reported total or a full breakdown (Unit 4: six activities; Unit 3: Part A/B); a saved total takes priority over an old breakdown until you save a changed breakdown. Live what-if sliders, partial-score states, boundaries and “where your marks are hiding” links. |
 | **Settings** | **Open setup**, Light/Dark/System theme, name, daily cap, pause today, five editable exam session slots (undated until you add them), **AI & mode** (Offline/Online, provider, model, endpoint/plan, effort, API key, Save, Save and test, Remove key), library/storage paths and inbox scanner. |
 
+### Keyboard shortcuts
+
+- **Undo / Redo everywhere:** `⌘Z` / `⇧⌘Z` on Apple devices and `Ctrl+Z` / `Ctrl+Y` (or `Ctrl+Shift+Z`) on Windows/Linux. Both primary modifiers are accepted (never together), so external keyboards and cross-device habits work. Typing bursts are grouped into one undo step and Redo replays them; the managed history covers every text field and textarea — Tutor composer, test-plan cells, Unit 3 workspaces, flowchart labels, grades, settings, provider/setup forms, search boxes — and keeps React-controlled drafts in sync. Browser/touch “Undo” actions from the text menu use the same history.
+- **Python editor:** CodeMirror keeps its own history with the same chords (`⌘Z`/`⇧⌘Z` on Apple, `Ctrl+Z`/`Ctrl+Y`/`Ctrl+Shift+Z` elsewhere).
+- **Flowchart builder:** the same shortcuts undo and redo graph edits — adding, connecting, moving, deleting, relabelling and resetting shapes/connections — without touching pan or zoom. Label typing is grouped per editing burst.
+- **Per-device hints:** shortcut labels in the UI are generated for the current device (`⌘K` / `⌘↵ check` on Apple devices, `Ctrl+K` / `Ctrl+↵ check` on Windows/Linux), and the command palette toggle is `⌘K` / `Ctrl+K`.
+
 ### Exam sessions
 
 Fresh installations seed five **editable, undated** slots that match the usual BTEC Unit 3 & 4 structure:

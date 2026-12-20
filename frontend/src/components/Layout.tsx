@@ -9,6 +9,7 @@ import {
 import { get, patch } from '../api'
 import { useTheme } from '../theme'
 import { cls, countdownParts, formatDateWithDay, formatTime, plural } from '../utils'
+import { shortcutLabel } from '../platform'
 import UploadModal from './UploadModal'
 import { Modal } from './ui'
 import { useToast } from './toast'
@@ -224,10 +225,10 @@ export default function Layout() {
             </div>
           </div>
           <div className="topbar-right">
-            <button className="cmdk-btn" onClick={() => setCmdOpen(true)} title="Command menu (⌘K)">
+            <button className="cmdk-btn" onClick={() => setCmdOpen(true)} title={`Command menu (${shortcutLabel('K')})`}>
               <Search style={{ width: 14, height: 14 }} />
               <span className="cmdk-label">Jump to…</span>
-              <kbd>⌘K</kbd>
+              <kbd>{shortcutLabel('K')}</kbd>
             </button>
             <button className={cls('mode-chip', ai?.mode === 'offline' ? 'offline' : ai?.configured ? 'online' : 'needs-key')} onClick={toggleMode} title={modeTitle} disabled={!ai || switchingMode} aria-label={modeTitle}>
               {ai?.mode === 'offline' ? <WifiOff /> : <Wifi />}
