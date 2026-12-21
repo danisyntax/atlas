@@ -88,7 +88,7 @@ def list_papers(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
     queries = [
-        ("Past exam & mock papers", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE assignment='Mock exam / past paper' ORDER BY CASE WHEN doc_type='Past paper' THEN 0 WHEN doc_type='Archive' THEN 1 ELSE 2 END, name"),
+        ("Past exam & mock papers", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind, meta FROM files WHERE assignment='Mock exam / past paper' OR unit_id='exams' ORDER BY CASE WHEN doc_type='Past exam paper' THEN 0 WHEN doc_type='Past paper' THEN 1 WHEN doc_type='Archive' THEN 2 ELSE 3 END, CASE unit_id WHEN 'exams' THEN 0 ELSE 1 END, name"),
         ("Post-exam review uploads", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE assignment='Post-exam review' ORDER BY created_at DESC"),
         ("Your scripts & marks", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE (source_kind='seed' AND name LIKE 'activity%') OR doc_type='Marks report' ORDER BY CASE WHEN name='Marks.pdf' THEN 0 ELSE 1 END, name"),
         ("Examiner reports", "SELECT id, name, ext, size, preview_type, unit_id, assignment, doc_type, created_at, source_kind FROM files WHERE assignment='Examiner report' ORDER BY unit_id, name"),
@@ -99,6 +99,12 @@ def list_papers(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 continue
             seen.add(r["id"])
             item = dict(r)
+            meta = json_load(item.pop("meta", None), {}) or {}
+            if item.get("unit_id") == "exams":
+                exam_meta = meta.get("exam") if isinstance(meta, dict) else {}
+                exam_meta = exam_meta if isinstance(exam_meta, dict) else {}
+                item["unit_id"] = exam_meta.get("exam_unit") or ("unit3" if "unit 3" in (item.get("assignment") or "").lower() else "unit4")
+                item["exam_papers"] = True
             item["group"] = group
             out.append(item)
     return out

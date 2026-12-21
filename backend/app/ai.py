@@ -574,9 +574,10 @@ def classify_files_ai(conn: sqlite3.Connection, file_ids: list[str], max_files: 
             "Sort these study files for a BTEC Computing student focusing on Units 3 and 4, with a general Inbox for everything else.\n"
             "Unit 3 = Planning and Management of Computing Projects ONLY (PID, SMART objectives, Gantt/resources/cost plans, risks, quality, checkpoint report, sponsor email).\n"
             "Unit 4 = Software Design and Development Project ONLY (flowcharts, pseudocode, test plans, Python solar quotation program, testing evidence, evaluation).\n"
+            "Official Pearson BTEC past exam papers / task booklets (cover page with supervised window, paper reference and activities) MUST go to unit_id 'exams' with assignment 'Unit 4 past papers' or 'Unit 3 past papers', topic as the series (e.g. 'June 2024') and doc_type 'Past exam paper' — never file them as unit materials.\n"
             "Full multi-unit textbooks, student books, specifications, handbooks, or general IT/CS materials covering units beyond 3 & 4 MUST go to unit_id 'inbox' with assignment 'Textbooks & general reference' and doc_type 'Textbook / Reference'.\n"
             "Other units' coursework must also go to unit_id 'inbox'.\n"
-            "Return ONLY a JSON array. One object per file with keys: id, unit_id ('unit3'|'unit4'|'inbox'), assignment, topic, doc_type, confidence (0-1), reason (max 12 words).\n"
+            "Return ONLY a JSON array. One object per file with keys: id, unit_id ('unit3'|'unit4'|'exams'|'inbox'), assignment, topic, doc_type, confidence (0-1), reason (max 12 words).\n"
             "Files:\n" + json.dumps(items, ensure_ascii=False)
         )
         try:
@@ -593,7 +594,7 @@ def classify_files_ai(conn: sqlite3.Connection, file_ids: list[str], max_files: 
             fid = item.get("id")
             if fid not in batch_ids:
                 continue
-            unit_id = item.get("unit_id") if item.get("unit_id") in ("unit3", "unit4", "inbox") else by_id[fid]["unit_id"]
+            unit_id = item.get("unit_id") if item.get("unit_id") in ("unit3", "unit4", "exams", "inbox") else by_id[fid]["unit_id"]
             confidence = item.get("confidence", 0.7)
             try:
                 confidence = max(0.0, min(1.0, float(confidence)))
@@ -603,7 +604,7 @@ def classify_files_ai(conn: sqlite3.Connection, file_ids: list[str], max_files: 
             topic = str(item.get("topic", "") or "")[:120] or by_id[fid]["topic"]
             doc_type = str(item.get("doc_type", "") or "")[:80] or by_id[fid]["doc_type"]
             reason = str(item.get("reason", "") or "")[:200] or "Matched unit content"
-            sort_status = "pending" if unit_id in ("unit3", "unit4") else "inbox"
+            sort_status = "confirmed" if unit_id == "exams" else "pending" if unit_id in ("unit3", "unit4") else "inbox"
             conn.execute(
                 """UPDATE files SET unit_id=?, assignment=?, topic=?, doc_type=?, confidence=?, sort_reason=?, sort_status=? WHERE id=?""",
                 (unit_id, assignment, topic, doc_type, confidence, "Atlas AI: " + reason, sort_status, fid),
@@ -660,19 +661,26 @@ def search_local(conn: sqlite3.Connection, query: str, unit_filter: str = "all",
     scored: list[tuple[int, dict[str, Any]]] = []
     for r in rows:
         is_inbox = r["unit_id"] == "inbox"
-        if not is_inbox and not unit_ok(r["unit_id"]):
-            continue
+        is_exam = r["unit_id"] == "exams"
+        if is_exam:
+            exam_unit = "unit3" if "unit 3" in (r["assignment"] or "").lower() else "unit4"
+            if unit_filter in ("unit3", "unit4") and exam_unit != unit_filter:
+                continue
+        else:
+            exam_unit = r["unit_id"]
+            if not is_inbox and not unit_ok(r["unit_id"]):
+                continue
         sc = _score(r["content"], terms) + _score(r["heading"], terms) * 2 + _score(r["file_name"], terms) * 3
         if sc <= 0:
             continue
-        if unit_filter in ("unit3", "unit4") and r["unit_id"] == unit_filter:
+        if unit_filter in ("unit3", "unit4") and exam_unit == unit_filter:
             sc += 2
         item = {
             "kind": "file",
             "file_id": r["file_id"],
             # Universal Inbox files return unit_id=None so unit-filtered views & tests accept them as general reference
-            "unit_id": None if is_inbox else r["unit_id"],
-            "scope": "general" if is_inbox else r["unit_id"],
+            "unit_id": None if is_inbox else exam_unit,
+            "scope": "general" if is_inbox else exam_unit,
             "title": r["file_name"],
             "locator": r["assignment"] or ("General library · Inbox" if is_inbox else "Library excerpt"),
             "route": f"/library?file={r['file_id']}",

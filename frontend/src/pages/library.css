@@ -19,6 +19,9 @@
   --lib-pending-text: #92400e;
   --lib-zip: #475569;
   --lib-zip-soft: rgba(71, 85, 105, 0.12);
+  --lib-exam: #be123c;
+  --lib-exam-soft: rgba(190, 18, 60, 0.10);
+  --lib-exam-text: #9f1239;
   --lib-sidebar-bg: rgba(242, 242, 247, 0.86);
   --lib-row-alt: rgba(20, 20, 35, 0.024);
   --lib-row-hover: rgba(0, 113, 227, 0.06);
@@ -40,6 +43,9 @@
   --lib-pending-text: #ffc973;
   --lib-zip: #94a3b8;
   --lib-zip-soft: rgba(148, 163, 184, 0.16);
+  --lib-exam: #fb7185;
+  --lib-exam-soft: rgba(251, 113, 133, 0.15);
+  --lib-exam-text: #fda4af;
   --lib-sidebar-bg: rgba(24, 24, 29, 0.9);
   --lib-row-alt: rgba(255, 255, 255, 0.025);
   --lib-row-hover: rgba(41, 151, 255, 0.1);
@@ -169,6 +175,7 @@ button.finder-side-label:hover {
 .finder-loc-icon.teal { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
 .finder-loc-icon.orange { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
 .finder-loc-icon.slate { background: var(--lib-zip-soft); color: var(--lib-zip); }
+.finder-loc-icon.exam { background: var(--lib-exam-soft); color: var(--lib-exam-text); }
 
 .finder-loc-text {
   flex: 1;
@@ -462,6 +469,7 @@ button.finder-side-label:hover {
 .finder-rail-pill.purple .loc-dot { background: var(--lib-u3); }
 .finder-rail-pill.teal .loc-dot { background: var(--lib-inbox); }
 .finder-rail-pill.orange .loc-dot { background: var(--lib-pending); }
+.finder-rail-pill.exam .loc-dot { background: var(--lib-exam); }
 .finder-rail-pill.active {
   border-color: transparent;
   color: var(--text);
@@ -471,6 +479,7 @@ button.finder-side-label:hover {
 .finder-rail-pill.purple.active { background: var(--lib-u3-soft); color: var(--lib-u3-text); }
 .finder-rail-pill.teal.active { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
 .finder-rail-pill.orange.active { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
+.finder-rail-pill.exam.active { background: var(--lib-exam-soft); color: var(--lib-exam-text); }
 
 /* Context banners inside main browser */
 .finder-banner {
@@ -487,6 +496,13 @@ button.finder-side-label:hover {
   background: var(--lib-pending-soft);
   color: var(--lib-pending-text);
 }
+.finder-banner.exam {
+  background: var(--lib-exam-soft);
+  color: var(--lib-exam-text);
+  align-items: center;
+}
+.finder-banner.exam .finder-banner-left { flex: 1 1 420px; }
+.finder-banner.exam .btn { color: var(--text); }
 .finder-banner.inbox {
   background: var(--lib-inbox-soft);
   color: var(--lib-inbox-text);
@@ -592,6 +608,7 @@ button.finder-side-label:hover {
 .finder-folder-dot.blue { background: var(--lib-u4); }
 .finder-folder-dot.purple { background: var(--lib-u3); }
 .finder-folder-dot.teal { background: var(--lib-inbox); }
+.finder-folder-dot.exam { background: var(--lib-exam); }
 .finder-folder-unit {
   font-weight: 650;
   flex-shrink: 0;
@@ -599,6 +616,7 @@ button.finder-side-label:hover {
 .finder-folder-unit.blue { color: var(--lib-u4-text); }
 .finder-folder-unit.purple { color: var(--lib-u3-text); }
 .finder-folder-unit.teal { color: var(--lib-inbox-text); }
+.finder-folder-unit.exam { color: var(--lib-exam-text); }
 .finder-folder-count {
   margin-left: auto;
   font-size: 11px;
@@ -657,6 +675,7 @@ button.finder-side-label:hover {
 .loc-pill.teal { background: var(--lib-inbox-soft); color: var(--lib-inbox-text); }
 .loc-pill.orange { background: var(--lib-pending-soft); color: var(--lib-pending-text); }
 .loc-pill.slate { background: var(--lib-zip-soft); color: var(--lib-zip); }
+.loc-pill.exam { background: var(--lib-exam-soft); color: var(--lib-exam-text); }
 
 /* Finder List View (macOS column table) */
 .finder-table-wrap {

@@ -9,6 +9,7 @@ from . import seed_content as sc
 from .config import ensure_dirs
 from .db import get_db, get_setting, init_schema, now_iso, set_setting
 from .generators import DEFAULT_SOLAR_PARAMS, _flow_exam, make_python_scenario
+from .exam_papers import reclassify_exam_papers
 from .ingestion import seed_library
 from .review_content import REVIEW_SEEDS
 
@@ -253,6 +254,12 @@ def init_db(run_library_seed: bool = False) -> dict[str, Any]:
         if demo:
             seed_marks(conn)
             result["library"] = seed_library(conn)
+        # One-time migration: move genuine past-paper PDFs into the Exam papers section.
+        if not get_setting(conn, "exam_papers_section_v1", False):
+            moved = reclassify_exam_papers(conn)
+            set_setting(conn, "exam_papers_section_v1", True)
+            if moved:
+                result["exam_papers_moved"] = moved
         if demo or (prev_version < SEED_VERSION and conn.execute(
             "SELECT 1 FROM exam_reviews WHERE kind='seeded' LIMIT 1"
         ).fetchone()):

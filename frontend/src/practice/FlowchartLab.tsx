@@ -3,13 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import {
   AlertCircle, ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDot, Diamond, FilePenLine, GitBranch, History,
-  Info, Link2, ListChecks, Loader2, Maximize2, Minimize2, Minus, MousePointer2, Plus, RectangleHorizontal, RotateCcw, ShieldCheck,
+  Info, Lightbulb, Link2, ListChecks, Loader2, Maximize2, Minimize2, Minus, MousePointer2, Plus, RectangleHorizontal, RotateCcw, ShieldCheck,
   Sparkles, Square, Target, Trash2, Unlink, Workflow, X,
 } from 'lucide-react'
 import { get, post } from '../api'
 import { useToast } from '../components/toast'
-import ScenarioBrief from '../components/ScenarioBrief'
 import { CheckStatusIcon, ErrorState, ScoreRing, Spinner } from '../components/ui'
+import FlowchartBrief from './FlowchartBrief'
 import { cls, formatWhen } from '../utils'
 import { modifierLabel, shortcutLabel, undoRedoAction } from '../platform'
 import type { GradeFeedback } from '../types'
@@ -50,7 +50,32 @@ const PALETTE = [
   { type: 'connector', label: 'Connector', defaultLabel: 'A' },
 ]
 const PANEL_TITLE: Record<string, string> = {
-  brief: 'Scenario & key facts', scenarios: 'Scenarios', inspector: 'Inspector', checks: 'Live checks', result: 'Check result', history: 'Attempt history',
+  brief: 'Flowchart brief', scenarios: 'Scenarios', inspector: 'Inspector', checks: 'Live checks', result: 'Check result', history: 'Attempt history',
+}
+
+function buildFlowHints(scenario: any, nodes: FNode[], edges: FEdge[]) {
+  const hints: { title: string; text: string }[] = []
+  const starts = nodes.filter((n) => n.type === 'start')
+  const ends = nodes.filter((n) => n.type === 'end')
+  const decisions = nodes.filter((n) => n.type === 'decision')
+  const empty = nodes.filter((n) => !n.label.trim())
+  const badDec = decisions.filter((d) => {
+    const outs = edges.filter((e) => e.from === d.id)
+    const labels = outs.map((e) => e.label.trim().toLowerCase())
+    return outs.length !== 2 || !labels.includes('yes') || !labels.includes('no')
+  })
+  if (!nodes.length) hints.push({ title: 'Start with START', text: 'Add a START oval, then an INPUT shape for the first value the program asks for.' })
+  if (nodes.length && !starts.length) hints.push({ title: 'Add a START oval', text: 'Every flowchart needs a START terminator where the flow begins.' })
+  if (nodes.length && !ends.length) hints.push({ title: 'Add an END oval', text: 'Every path must finish at an END oval — check that no branch is a dead end.' })
+  if (empty.length) hints.push({ title: 'Label every shape', text: `You have ${empty.length} empty shape${empty.length === 1 ? '' : 's'}. Select it and write a short action or question, e.g. “INPUT roofLength”.` })
+  if (decisions.length && badDec.length) hints.push({ title: 'Give every diamond Yes and No', text: `${badDec.length} decision${badDec.length === 1 ? '' : 's'} need exactly two outgoing arrows, one labelled Yes and one labelled No.` })
+  if (!decisions.length && nodes.length) hints.push({ title: 'Add a decision diamond', text: 'Use a diamond to validate an input or choose a band. On No, loop back to the matching input.' })
+  const checklist: string[] = scenario?.checklist || []
+  for (const item of checklist) hints.push({ title: 'Checklist nudge', text: `Make sure your chart shows: ${String(item).replace(/\.$/, '')}.` })
+  const task = (scenario?.exam?.tasks || []).find((t: any) => /flow\s*chart/i.test(t.label || '') || /flow\s*chart/i.test(t.prompt || ''))
+  if (task?.prompt) hints.push({ title: 'Remember the marks', text: task.prompt })
+  if (!hints.length) hints.push({ title: 'Keep going', text: 'Check every input is validated, every calculation is shown, and every path reaches END.' })
+  return hints
 }
 const MIN_K = 0.2
 const MAX_K = 2.5
@@ -381,6 +406,8 @@ export default function FlowchartLab() {
   const [loaded, setLoaded] = useState(false)
   const [newNodeId, setNewNodeId] = useState<string | null>(null)
   const [panel, setPanel] = useState<PanelKey>(null)
+  const [hintOpen, setHintOpen] = useState(false)
+  const [hintIndex, setHintIndex] = useState(0)
 
   // Endless-canvas viewport: pan (x, y) + zoom (k). The sheet itself is unbounded.
   const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null)
@@ -454,6 +481,7 @@ export default function FlowchartLab() {
     setLoaded(false)
     setFeedback(null)
     setSelected(null); setLinkingFrom(null); setHoverSnap(null); setTempPos(null); setPanel(null)
+    setHintOpen(false); setHintIndex(0)
     const useReviewDraft = Boolean(reviewId && draft && draft.scenario_id === scenario.id)
     const starter = useReviewDraft
       ? cleanStarter(draft.nodes, draft.edges)
@@ -922,6 +950,7 @@ export default function FlowchartLab() {
           return
         }
         if (focusMode) { setFocusMode(false); window.setTimeout(() => fitLatestRef.current?.(), 60) }
+        else if (hintOpen) setHintOpen(false)
         else if (panel) setPanel(null)
         else if (linkingFrom) { setLinkingFrom(null); setHoverSnap(null); setTempPos(null) }
         else setSelected(null)
@@ -941,7 +970,7 @@ export default function FlowchartLab() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [selected, deleteNode, deleteEdge, panel, focusMode, linkingFrom, undo, redo])
+  }, [selected, deleteNode, deleteEdge, panel, hintOpen, focusMode, linkingFrom, undo, redo])
 
   const updateNodeLabel = (id: string, label: string) => {
     recordLabelUndo('node:' + id)
@@ -1043,6 +1072,7 @@ export default function FlowchartLab() {
     ]
   }, [nodes, edges])
   const allLiveOk = liveChecks.every((c) => c.ok)
+  const hints = useMemo(() => buildFlowHints(scenario, nodes, edges), [scenario, nodes, edges])
 
   if (error && !scenarios) return <div className="card"><ErrorState message={error} /></div>
   if (!scenarios) return <div className="card card-pad"><div className="empty-state"><Spinner size={22} /><p>Loading flowchart studio…</p></div></div>
@@ -1069,8 +1099,20 @@ export default function FlowchartLab() {
     return { e, fromSide, toSide, c: routeOrthogonal(a, fromSide, b, toSide, busIdx * 10, nodes, excl) }
   }).filter(Boolean) as { e: FEdge; fromSide: PortSide; toSide: PortSide; c: { path: string; mx: number; my: number } }[]
 
-  const togglePanel = (key: PanelKey) => setPanel((cur) => (cur === key ? null : key))
+  const togglePanel = (key: PanelKey) => {
+    setHintOpen(false)
+    setPanel((cur) => (cur === key ? null : key))
+  }
   const closePanel = () => setPanel(null)
+  const openHint = () => {
+    setPanel(null)
+    setHintIndex(0)
+    setHintOpen(true)
+  }
+  const toggleHint = () => {
+    if (hintOpen) { setHintOpen(false); return }
+    openHint()
+  }
 
   return (
     <div ref={labRef} className={cls('flowchart-lab flow-studio', focusMode && 'flow-focus')}>
@@ -1247,7 +1289,8 @@ export default function FlowchartLab() {
 
         <div className="flow-overlay flow-top-right" onPointerDown={(e) => e.stopPropagation()}>
           <div className="flow-actions">
-            <button className={cls('flow-action', panel === 'brief' && 'active')} onClick={() => togglePanel('brief')} title="Scenario & key facts"><Info /><span>Brief</span></button>
+            <button className={cls('flow-action', panel === 'brief' && 'active')} onClick={() => togglePanel('brief')} title="Flowchart brief & key data"><Info /><span>Brief</span></button>
+            <button className={cls('flow-action', hintOpen && 'active')} onClick={toggleHint} title="Give me a small hint" aria-label="Hint"><Lightbulb /><span>Hint</span></button>
             <button className={cls('flow-action', panel === 'checks' && 'active')} onClick={() => togglePanel('checks')} title="Quick structural checks">
               <ListChecks /><span>Checks</span><em className={cls('flow-action-badge', allLiveOk && 'ok')}>{liveChecks.filter((c) => c.ok).length}/{liveChecks.length}</em>
             </button>
@@ -1274,17 +1317,11 @@ export default function FlowchartLab() {
             <div className="flow-panel-body">
               {panel === 'brief' && (
                 <div className="flow-panel-scroll">
-                  {scenario.exam ? <ScenarioBrief exam={scenario.exam} /> : (
-                    <div className="lab-brief">
-                      <p>{scenario.brief}</p>
-                      {scenario.bands?.length > 0 && (
-                        <div className="lab-band-row">
-                          {scenario.bands.map((b: any) => <span className="lab-band" key={b.range}><strong>{b.range}</strong> → {b.panels} panels · {b.power} kW · £{b.install.toLocaleString()} install</span>)}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {reviewMode && <div className="grade-note"><Info size={14} /> {draft.note}</div>}
+                  <FlowchartBrief
+                    scenario={scenario}
+                    reviewNote={reviewMode ? draft.note : null}
+                    onHint={openHint}
+                  />
                 </div>
               )}
 
@@ -1432,6 +1469,25 @@ export default function FlowchartLab() {
                   </div>
                 )
               )}
+            </div>
+          </aside>
+        )}
+
+        {hintOpen && hints.length > 0 && (
+          <aside className="flow-overlay flow-hint-pop" onPointerDown={(e) => e.stopPropagation()} aria-label="Hint">
+            <div className="flow-hint-head">
+              <span className="flow-hint-icon"><Lightbulb size={15} /></span>
+              <strong>Hint</strong>
+              <span className="flow-hint-count">{(hintIndex % hints.length) + 1} / {hints.length}</span>
+              <button className="icon-btn" onClick={() => setHintOpen(false)} aria-label="Close hint"><X size={15} /></button>
+            </div>
+            <div className="flow-hint-body">
+              <strong>{hints[hintIndex % hints.length].title}</strong>
+              <p>{hints[hintIndex % hints.length].text}</p>
+            </div>
+            <div className="flow-hint-foot">
+              <span className="flow-hint-tip">A small nudge — not the answer.</span>
+              <button className="btn btn-secondary btn-sm" onClick={() => setHintIndex((i) => i + 1)}><Lightbulb size={13} /> Another hint</button>
             </div>
           </aside>
         )}

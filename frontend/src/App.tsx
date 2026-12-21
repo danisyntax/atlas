@@ -14,6 +14,7 @@ import ReviewDetail from './pages/ReviewDetail'
 import Tutor from './pages/Tutor'
 import Grades from './pages/Grades'
 import Settings from './pages/Settings'
+import HoldMyHand from './pages/HoldMyHand'
 
 import { get } from './api'
 import { ErrorState, Spinner } from './components/ui'
@@ -65,6 +66,7 @@ export default function App() {
                 <Route path="/review" element={<ReviewHome />} />
                 <Route path="/review/:reviewId" element={<ReviewDetail />} />
                 <Route path="/tutor" element={<Tutor />} />
+                <Route path="/holdmyhand" element={<HoldMyHand />} />
                 <Route path="/grades" element={<Grades />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

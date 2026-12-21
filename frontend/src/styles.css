@@ -1617,6 +1617,24 @@ ul, ol {
   position: relative;
   padding-top: 6px;
 }
+/* Grade hero scales: every label sits at its true mark position; tight labels stack into lanes. */
+.grade-hero .grade-scale-labels {
+  display: block;
+  position: relative;
+  margin-top: -8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.grade-scale-label {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.grade-scale-label.start { transform: none; }
+.grade-scale-label.end { transform: translateX(-100%); }
 .target-tick {
   position: absolute;
   top: 0;

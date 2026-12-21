@@ -5,7 +5,7 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ClipboardCheck,
   Code2, Download, Eye, File, FileArchive, FileCode2, FileImage, FileSpreadsheet, FileText,
   Folder, FolderOpen, HardDrive, Inbox, Layers, List, Loader2, MessageCircle, Pencil, Plus,
-  RefreshCw, Search, Sparkles, Trash2, Upload, X, XCircle,
+  RefreshCw, ScrollText, Search, Sparkles, Trash2, Upload, X, XCircle,
 } from 'lucide-react'
 import { del, get, patch, post } from '../api'
 import { useToast } from '../components/toast'
@@ -18,10 +18,11 @@ import './library.css'
 const UNIT_OPTIONS = [
   { value: 'unit4', label: 'Unit 4 · Software Design' },
   { value: 'unit3', label: 'Unit 3 · Project Management' },
+  { value: 'exams', label: 'Exam papers · Past papers' },
   { value: 'inbox', label: 'Inbox · General IT & Textbooks' },
 ]
 
-type FilterKey = 'all' | 'pending' | 'unit4' | 'unit3' | 'inbox'
+type FilterKey = 'all' | 'pending' | 'exams' | 'unit4' | 'unit3' | 'inbox'
 type ViewMode = 'folders' | 'list'
 type SortCol = 'name' | 'unit' | 'ext' | 'size' | 'created_at'
 
@@ -39,6 +40,13 @@ const FILTER_META: Record<FilterKey, { label: string; short: string; sub: string
     sub: 'Review Atlas’s suggested unit and folder for new uploads',
     color: 'orange',
     icon: Sparkles,
+  },
+  exams: {
+    label: 'Exam papers',
+    short: 'Exam papers',
+    sub: 'Official past exam papers & task booklets — kept separate from unit materials',
+    color: 'exam',
+    icon: ScrollText,
   },
   unit4: {
     label: 'Unit 4 · Software Design',
@@ -156,7 +164,7 @@ export default function Library() {
     setError('')
     const params = new URLSearchParams()
     if (filter === 'pending') params.set('status', 'pending')
-    else if (filter === 'unit3' || filter === 'unit4' || filter === 'inbox') params.set('unit', filter)
+    else if (filter === 'unit3' || filter === 'unit4' || filter === 'inbox' || filter === 'exams') params.set('unit', filter)
     if (packId) params.set('pack_id', packId)
     if (debouncedSearch) params.set('q', debouncedSearch)
     try {
@@ -180,7 +188,7 @@ export default function Library() {
 
   useEffect(() => {
     const fp = searchParams.get('filter')
-    if (fp && ['all', 'pending', 'unit4', 'unit3', 'inbox'].includes(fp)) {
+    if (fp && ['all', 'pending', 'exams', 'unit4', 'unit3', 'inbox'].includes(fp)) {
       setFilter(fp as FilterKey)
       setPackId('')
     }
@@ -227,12 +235,16 @@ export default function Library() {
   const grouped = useMemo(() => {
     const map = new Map<string, { key: string; unit: string; assignment: string; files: LibraryFile[] }>()
     for (const f of sortedFiles) {
-      const assignment = f.assignment || (f.unit_id === 'inbox' ? 'General IT & reference' : `${unitLabel(f.unit_id)} materials`)
+      const assignment = f.assignment || (
+        f.unit_id === 'inbox' ? 'General IT & reference'
+          : f.unit_id === 'exams' ? 'Past exam papers'
+            : `${unitLabel(f.unit_id)} materials`
+      )
       const key = `${f.unit_id}::${assignment}`
       if (!map.has(key)) map.set(key, { key, unit: f.unit_id, assignment, files: [] })
       map.get(key)!.files.push(f)
     }
-    const order = (u: string) => (u === 'unit4' ? 0 : u === 'unit3' ? 1 : 2)
+    const order = (u: string) => (u === 'exams' ? 0 : u === 'unit4' ? 1 : u === 'unit3' ? 2 : 3)
     return Array.from(map.values()).sort((a, b) => order(a.unit) - order(b.unit) || a.assignment.localeCompare(b.assignment))
   }, [sortedFiles])
 
@@ -294,9 +306,11 @@ export default function Library() {
       toast(
         payload.unit_id === 'inbox'
           ? 'Saved in Inbox (General · searchable by Tutor)'
-          : payload.confirm
-            ? `Confirmed into ${unitLabel(payload.unit_id || file.unit_id)}`
-            : 'Saved changes'
+          : payload.unit_id === 'exams'
+            ? 'Saved in Exam papers'
+            : payload.confirm
+              ? `Confirmed into ${unitLabel(payload.unit_id || file.unit_id)}`
+              : 'Saved changes'
       )
       setEditingId(null)
       loadOverview(); loadFiles()
@@ -320,6 +334,7 @@ export default function Library() {
     ...(pendingCount > 0 || filter === 'pending'
       ? [{ key: 'pending' as FilterKey, label: 'Needs Confirm', count: pendingCount, color: 'orange', icon: Sparkles, pill: pendingCount > 0 }]
       : []),
+    { key: 'exams', label: 'Exam papers', sub: 'Past papers & booklets', count: unitCounts.exams?.count || 0, color: 'exam', icon: ScrollText },
     { key: 'unit4', label: 'Unit 4', sub: 'Software Design', count: unitCounts.unit4?.count || 0, color: 'blue', icon: Code2 },
     { key: 'unit3', label: 'Unit 3', sub: 'Project Mgmt', count: unitCounts.unit3?.count || 0, color: 'purple', icon: ClipboardCheck },
     { key: 'inbox', label: 'Inbox · General', sub: 'Textbooks & AI ready', count: unitCounts.inbox?.count || 0, color: 'teal', icon: BookOpen },
@@ -528,6 +543,20 @@ export default function Library() {
             </div>
           )}
 
+          {filter === 'exams' && !packId && (
+            <div className="finder-banner exam">
+              <div className="finder-banner-left">
+                <ScrollText size={15} />
+                <span><strong>Past exam papers:</strong> Official Pearson question booklets stay here as complete papers — never mixed into Unit 4 or Unit 3 materials.</span>
+              </div>
+              <div className="finder-banner-actions">
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('/practice?tab=exam')}>
+                  <FileText size={13} /> Open exam questions
+                </button>
+              </div>
+            </div>
+          )}
+
           {(activePack || debouncedSearch) && (
             <div className="finder-filter-bar">
               <span style={{ color: 'var(--text-3)' }}>Filtered by:</span>
@@ -561,7 +590,9 @@ export default function Library() {
                     ? 'Try a shorter search term, or clear the archive filter.'
                     : filter === 'inbox'
                       ? 'Drop full textbooks, specifications, or general IT notes here so Atlas Tutor can search them across all units.'
-                      : 'Upload PDFs, Word docs, slides, spreadsheets, code, or ZIP archives — Atlas checks SHA-256 checksums so duplicates are never re-uploaded.'}
+                      : filter === 'exams'
+                        ? 'Upload a Pearson past-paper PDF — Atlas detects the cover, supervised window and paper reference and files it here automatically.'
+                        : 'Upload PDFs, Word docs, slides, spreadsheets, code, or ZIP archives — Atlas checks SHA-256 checksums so duplicates are never re-uploaded.'}
                 </p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                   {(packId || debouncedSearch || filter !== 'all') && (
@@ -740,6 +771,7 @@ function FileRow({ file, editing, onEdit, onPreview, onSave, onDelete }: {
     (file.ext || 'file').toUpperCase(),
     formatBytes(file.size),
     formatDateShort(file.created_at),
+    file.unit_id === 'exams' ? file.topic : '',
     file.meta?.from_archive_name ? `from ${file.meta.from_archive_name}` : '',
   ].filter(Boolean)
 
@@ -911,7 +943,7 @@ function FilePreview({ fileId, hasBack, onBack, onOpenFile, onClose, onSaved, on
         confirm: confirm && unit !== 'inbox',
       })
       setDetail((prev) => prev ? { ...prev, ...r.file } : r.file)
-      toast(unit === 'inbox' ? 'Saved in Inbox (General)' : confirm ? 'Confirmed' : 'Saved')
+      toast(unit === 'inbox' ? 'Saved in Inbox (General)' : unit === 'exams' ? 'Saved in Exam papers' : confirm ? 'Confirmed' : 'Saved')
       onSaved()
     } catch (e: any) { toast(e.message || 'Could not save', 'error') }
   }
