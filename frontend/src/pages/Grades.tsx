@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import {
@@ -14,6 +14,82 @@ import { cls, formatDateWithDay, formatTime, unitLabel } from '../utils'
 const BOUNDARIES: Record<string, { D: number; M: number; P: number; N: number }> = {
   unit4: { D: 55, M: 41, P: 27, N: 13 },
   unit3: { D: 41, M: 30, P: 20, N: 10 },
+}
+const MAX_MARKS = { unit3: 66, unit4: 68 } as const
+const U4_SCALE: ScaleMark[] = [
+  { mark: 0, label: '0' },
+  { mark: BOUNDARIES.unit4.P, label: `Pass ${BOUNDARIES.unit4.P}` },
+  { mark: BOUNDARIES.unit4.M, label: `Merit ${BOUNDARIES.unit4.M}` },
+  { mark: BOUNDARIES.unit4.D, label: `D ${BOUNDARIES.unit4.D}` },
+  { mark: MAX_MARKS.unit4, label: String(MAX_MARKS.unit4) },
+]
+const U3_SCALE: ScaleMark[] = [
+  { mark: 0, label: '0' },
+  { mark: BOUNDARIES.unit3.P, label: `Pass ${BOUNDARIES.unit3.P}` },
+  { mark: BOUNDARIES.unit3.M, label: `Merit ${BOUNDARIES.unit3.M}` },
+  { mark: BOUNDARIES.unit3.D, label: `D ${BOUNDARIES.unit3.D}` },
+  { mark: 46, label: 'Target 46' },
+  { mark: MAX_MARKS.unit3, label: String(MAX_MARKS.unit3) },
+]
+const SCALE_ROW_HEIGHT = 15
+const SCALE_GAP = 8
+
+type ScaleMark = { mark: number; label: string }
+
+/**
+ * Grade boundaries drawn at their true place on the 0–max scale.
+ * When two labels would touch (narrow screens), the later one drops to the next lane.
+ */
+function GradeScale({ marks, max }: { marks: ScaleMark[]; max: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [lanes, setLanes] = useState<number[]>(() => marks.map(() => 0))
+  const signature = marks.map(m => `${m.mark}:${m.label}`).join('|')
+
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const measure = () => {
+      const width = root.clientWidth
+      if (!width) return
+      const rows: { left: number; right: number }[][] = []
+      const next = Array.from(root.querySelectorAll<HTMLElement>('[data-scale-mark]')).map(el => {
+        const pct = Math.max(0, Math.min(100, (Number(el.dataset.scaleMark) / max) * 100))
+        const anchor = pct === 0 ? 0 : pct === 100 ? 1 : 0.5
+        const left = (pct / 100) * width - el.offsetWidth * anchor
+        const right = left + el.offsetWidth
+        let lane = 0
+        while ((rows[lane] || []).some(r => left < r.right + SCALE_GAP && right > r.left - SCALE_GAP)) lane += 1
+        ;(rows[lane] ||= []).push({ left, right })
+        return lane
+      })
+      setLanes(prev => (prev.length === next.length && prev.every((lane, i) => lane === next[i]) ? prev : next))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [max, signature])
+
+  const rowCount = Math.max(1, ...lanes.map(lane => lane + 1))
+  return (
+    <div ref={ref} className="grade-scale-labels" style={{ height: rowCount * SCALE_ROW_HEIGHT }}>
+      {marks.map((m, i) => {
+        const pct = Math.max(0, Math.min(100, (m.mark / max) * 100))
+        const edge = pct === 0 ? 'start' : pct === 100 ? 'end' : ''
+        return (
+          <span
+            key={m.label}
+            data-scale-mark={m.mark}
+            className={cls('grade-scale-label', edge)}
+            style={{ left: `${pct}%`, top: (lanes[i] || 0) * SCALE_ROW_HEIGHT }}
+          >
+            {m.label}
+          </span>
+        )
+      })}
+    </div>
+  )
 }
 const U3_COMPONENTS: Record<string, { name: string; max: number }[]> = {
   part_a: [
@@ -235,8 +311,8 @@ export default function Grades() {
               <div className="grade-gap">{u4Projected === null ? 'Add a total or individual marks to see your grade.' : !u4Complete ? 'Partial score. Add the remaining marks to see your grade.' : u4Projected >= 55 ? `${u4Projected - 55} mark${u4Projected - 55 === 1 ? '' : 's'} above the Distinction boundary` : `${55 - u4Projected} marks to the Distinction boundary (Jun 2026: 55)`}</div>
             </div>
           </div>
-          <Progress value={u4Projected ?? 0} max={68} marker={55} height={9} />
-          <div className="grade-scale-labels"><span>0</span><span>Pass 27</span><span>Merit 41</span><span>D 55</span><span>68</span></div>
+          <Progress value={u4Projected ?? 0} max={MAX_MARKS.unit4} marker={BOUNDARIES.unit4.D} height={9} />
+          <GradeScale marks={U4_SCALE} max={MAX_MARKS.unit4} />
           <TotalEntry unit={unit4} disabled={u4Dirty || savingU4} onSaved={setData} />
         </motion.section>}
 
@@ -256,8 +332,8 @@ export default function Grades() {
               <div className="grade-gap">{u3Total === null ? 'Enter your mock marks or drag the sliders to see your projected grade.' : u3Total >= 46 ? `${u3Total - 46} mark${u3Total - 46 === 1 ? '' : 's'} above the 46 safety target` : `${46 - u3Total} marks to the 46 safety target (D boundary ≈ 40–41)`}</div>
             </div>
           </div>
-          <Progress value={u3Total ?? 0} max={66} variant="purple" marker={46} height={9} />
-          <div className="grade-scale-labels"><span>0</span><span>Pass 20</span><span>Merit 30</span><span>D 41</span><span>Target 46</span><span>66</span></div>
+          <Progress value={u3Total ?? 0} max={MAX_MARKS.unit3} variant="purple" marker={46} height={9} />
+          <GradeScale marks={U3_SCALE} max={MAX_MARKS.unit3} />
           <TotalEntry unit={unit3} disabled={u3Dirty || savingU3} onSaved={setData} />
           <div className="u3-inputs">
             <div className="u3-input-row">

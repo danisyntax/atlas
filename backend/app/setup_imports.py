@@ -417,7 +417,7 @@ def sort_starters(conn: sqlite3.Connection, pack_id: str, target: str, use_ai: b
         )]
         refined = ai.classify_files_ai(conn, uncertain, max_files=40)
     conn.execute(
-        """UPDATE files SET sort_status=CASE WHEN unit_id IN ('unit3','unit4') AND confidence>=?
-           THEN 'confirmed' ELSE 'pending' END WHERE pack_id=?""", (AUTO_SORT, pack_id),
+        """UPDATE files SET sort_status=CASE WHEN unit_id='exams' THEN 'confirmed'
+           WHEN unit_id IN ('unit3','unit4') AND confidence>=? THEN 'confirmed' ELSE 'pending' END WHERE pack_id=?""", (AUTO_SORT, pack_id),
     )
     return refined

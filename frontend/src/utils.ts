@@ -78,13 +78,15 @@ export function unitLabel(unitId?: string | null): string {
   if (unitId === 'unit4') return 'Unit 4'
   if (unitId === 'unit3') return 'Unit 3'
   if (unitId === 'inbox') return 'Inbox · General'
+  if (unitId === 'exams') return 'Exam papers'
   return ''
 }
 
-export function unitColor(unitId?: string | null): 'blue' | 'purple' | 'teal' | 'gray' {
+export function unitColor(unitId?: string | null): 'blue' | 'purple' | 'teal' | 'gray' | 'exam' {
   if (unitId === 'unit4') return 'blue'
   if (unitId === 'unit3') return 'purple'
   if (unitId === 'inbox') return 'teal'
+  if (unitId === 'exams') return 'exam'
   return 'gray'
 }
 

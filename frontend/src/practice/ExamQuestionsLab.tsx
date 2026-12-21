@@ -8,8 +8,9 @@ import {
 import { get, post } from '../api'
 import { useToast } from '../components/toast'
 import ScenarioBrief from '../components/ScenarioBrief'
-import { ErrorState, Spinner } from '../components/ui'
+import { ErrorState, InlineText, Spinner } from '../components/ui'
 import { cls, formatWhen, unitLabel } from '../utils'
+import ExamPaperView from './ExamPaperView'
 
 const UNIT3_TASKS = [
   { key: 'u3-pid', label: 'PID workspace' },
@@ -17,6 +18,97 @@ const UNIT3_TASKS = [
   { key: 'u3-checkpoint', label: 'Checkpoint report' },
   { key: 'u3-email', label: 'Sponsor email' },
 ]
+
+function GeneratedPaperCard({ b, i, navigate }: { b: any; i: number; navigate: ReturnType<typeof useNavigate> }) {
+  const [booklet, setBooklet] = useState<'unit4' | 'unit3'>('unit4')
+  const fresh = b.template === 'solar-quotation' || !b.template
+  const activeExam = booklet === 'unit4' ? b.unit4 : b.unit3
+  const markScheme: string[] = activeExam?.mark_scheme || []
+  return (
+    <motion.article
+      className="card generated-paper"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(i * 0.03, 0.2) }}
+    >
+      <div className="generated-paper-head">
+        <div>
+          <div className="eyebrow">Generated exam paper · {formatWhen(b.created_at)}{b.series ? ` · ${b.series}` : ''}</div>
+          <h3>{b.title}</h3>
+        </div>
+        <span className={cls('badge', fresh ? 'purple' : 'blue')}>
+          {fresh ? <><Sparkles size={12} /> Fresh numbers &amp; limits</> : <><Layers size={12} /> Past paper · {b.series || 'Unit 4'}</>}
+        </span>
+      </div>
+
+      <div className="exam-booklet-switch" role="tablist" aria-label="Exam paper booklet">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={booklet === 'unit4'}
+          className={cls(booklet === 'unit4' && 'active')}
+          onClick={() => setBooklet('unit4')}
+        >
+          <span className="dot unit4" /> Unit 4 · 31771H <small>Software Design &amp; Development</small>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={booklet === 'unit3'}
+          className={cls(booklet === 'unit3' && 'active')}
+          onClick={() => setBooklet('unit3')}
+        >
+          <span className="dot unit3" /> Unit 3 · 31770H <small>Planning &amp; Management</small>
+        </button>
+      </div>
+
+      <ExamPaperView
+        key={`${b.id}-${booklet}`}
+        unit={booklet}
+        paper4={b.paper4}
+        paper3={b.paper3}
+      />
+
+      <div className="generated-paper-foot">
+        <div className="generated-actions">
+          {booklet === 'unit4' ? (
+            <>
+              {b.unit4?.flow_id && (
+                <button className="btn btn-primary btn-sm" onClick={() => navigate(`/practice?tab=flowchart&scenario=${b.unit4.flow_id}`)}>
+                  <Layers /> Open Flowchart builder <ArrowRight />
+                </button>
+              )}
+              {b.unit4?.testplan_id && (
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=testplan&scenario=${b.unit4.testplan_id}`)}>
+                  <BookOpenCheck /> Open Test Plan lab
+                </button>
+              )}
+              {b.unit4?.python_id && (
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=python&scenario=${b.unit4.python_id}`)}>
+                  <BookOpen /> Open Python lab
+                </button>
+              )}
+            </>
+          ) : (
+            UNIT3_TASKS.map((t) => (
+              <button key={t.key} className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=unit3&task=${t.key}`)}>
+                <BookOpen /> {t.label}
+              </button>
+            ))
+          )}
+        </div>
+        {markScheme.length > 0 && (
+          <details className="generated-mark-scheme">
+            <summary><BookOpenCheck size={14} /> Mark scheme &amp; examiner notes</summary>
+            <ul>
+              {markScheme.map((line, idx) => <li key={idx}><InlineText text={line} /></li>)}
+            </ul>
+          </details>
+        )}
+      </div>
+    </motion.article>
+  )
+}
 
 export default function ExamQuestionsLab() {
   const navigate = useNavigate()
@@ -88,7 +180,7 @@ export default function ExamQuestionsLab() {
         <div className="exam-hero-icon"><FileQuestion /></div>
         <div style={{ flex: 1, minWidth: 230 }}>
           <h2>Exam questions, decluttered</h2>
-          <p>Scenario first, <strong>key facts in bold</strong>, band data in a table, and the mark scheme tucked away until you’ve tried. Generate a fresh paper from the <strong>Unit 4 past-paper bank</strong> — currency, pizza, lawns, supercars, parcels, mobile phones and more, not just solar.</p>
+          <p>Scenario first, <strong>key facts in bold</strong>, band data in a table, and the mark scheme tucked away until you’ve tried. Generate a fresh paper from the <strong>Unit 4 past-paper bank</strong> — each one opens as a realistic exam booklet with a Pearson cover, set task brief, information and activities, just like the PDFs.</p>
         </div>
         <button className="btn btn-primary" onClick={generate} disabled={generating}>
           {generating ? <Loader2 className="spin" /> : <Wand2 />} Generate new exam paper
@@ -149,44 +241,7 @@ export default function ExamQuestionsLab() {
         ) : (
           <div className="generated-list">
             {data.bundles.slice(0, 6).map((b: any, i: number) => (
-              <motion.article key={b.id} className="card generated-paper" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.2) }}>
-                <div className="generated-paper-head">
-                  <div>
-                    <div className="eyebrow">Generated exam paper · {formatWhen(b.created_at)}{b.series ? ` · ${b.series}` : ''}</div>
-                    <h3>{b.title}</h3>
-                  </div>
-                  <span className={cls('badge', b.template === 'solar-quotation' || !b.template ? 'purple' : 'blue')}>
-                    {b.template === 'solar-quotation' || !b.template ? <><Sparkles size={12} /> Fresh numbers &amp; limits</> : <><Layers size={12} /> Past paper · {b.series || 'Unit 4'}</>}
-                  </span>
-                </div>
-                <div className="generated-paper-grid">
-                  <div className="generated-unit">
-                    <div className="generated-unit-head">
-                      <span className="badge unit4">Unit 4 · 31771H</span>
-                      <span className="card-sub">{b.unit4.tasks?.length ? `${b.unit4.tasks.map((t: any) => t.marks).filter((m: any) => m != null).join(' + ')} marks available` : 'Unit 4 exam tasks'}</span>
-                    </div>
-                    {b.unit4.source && <div className="past-paper-source">{b.unit4.source}</div>}
-                    <ScenarioBrief exam={b.unit4} />
-                    <div className="generated-actions">
-                      {b.unit4.flow_id && <button className="btn btn-primary btn-sm" onClick={() => navigate(`/practice?tab=flowchart&scenario=${b.unit4.flow_id}`)}><Layers /> Open Flowchart builder <ArrowRight /></button>}
-                      {b.unit4.testplan_id && <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=testplan&scenario=${b.unit4.testplan_id}`)}><BookOpenCheck /> Open Test Plan lab</button>}
-                      {b.unit4.python_id && <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=python&scenario=${b.unit4.python_id}`)}><BookOpen /> Open Python lab</button>}
-                    </div>
-                  </div>
-                  <div className="generated-unit">
-                    <div className="generated-unit-head">
-                      <span className="badge unit3">Unit 3 · 31770H</span>
-                      <span className="card-sub">22 + 14 + 8 + 22 marks</span>
-                    </div>
-                    <ScenarioBrief exam={b.unit3} />
-                    <div className="generated-actions">
-                      {UNIT3_TASKS.slice(0, 2).map((t) => (
-                        <button key={t.key} className="btn btn-secondary btn-sm" onClick={() => navigate(`/practice?tab=unit3&task=${t.key}`)}><BookOpen /> {t.label}</button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </motion.article>
+              <GeneratedPaperCard key={b.id} b={b} i={i} navigate={navigate} />
             ))}
           </div>
         )}

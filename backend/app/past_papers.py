@@ -21,6 +21,7 @@ import uuid
 from typing import Any, Callable
 
 from .db import get_setting, now_iso, set_setting
+from .exam_papers import PAPER_SOURCE_META, attach_paper_documents, extract_paper_meta
 
 
 # ---------------------------------------------------------------------------
@@ -1798,6 +1799,8 @@ def classify_paper(text: str, name: str, rel_path: str) -> dict[str, Any] | None
     lower_rel = (rel_path or "").lower()
     if lower_name.startswith("~$") or any(k in lower_name for k in ("pef", "rms", "mark scheme", "mark-scheme", "examiner", "report")):
         return None
+    if any(k in lower_name for k in ("student book", "textbook", "revision guide", "specification", "handbook")):
+        return None
     # Never treat Unit 3 (31770H) project briefs as Unit 4 programming papers.
     if any(k in lower_name or k in lower_rel for k in ("31770", "unit3", "unit-3", "unit 3")):
         return None
@@ -1805,6 +1808,10 @@ def classify_paper(text: str, name: str, rel_path: str) -> dict[str, Any] | None
     if "examiners" in head and "report" in head and "set task brief" not in head:
         return None
     if "set task brief" not in text.lower():
+        return None
+    has_cover_marker = "window for supervised period" in text.lower() or "supervised hours" in text.lower()
+    paperish_name = bool(re.search(r"31771|unit[\s_-]?4|u4|part[\s_-]?s|past[\s_-]?paper|set[\s_-]?task|\bque\b", f"{lower_name} {lower_rel}"))
+    if not (has_cover_marker or paperish_name):
         return None
     brief = _extract_brief(text)
     if len(brief) < 120:
@@ -1821,6 +1828,7 @@ def classify_paper(text: str, name: str, rel_path: str) -> dict[str, Any] | None
     series = _series_from_path(rel_path, name)
     if matched_key:
         tpl = TEMPLATE_FACTORIES[matched_key]()
+        source_meta = PAPER_SOURCE_META.get(matched_key, {})
         return {
             "key": matched_key,
             "topic": tpl["topic"],
@@ -1829,6 +1837,11 @@ def classify_paper(text: str, name: str, rel_path: str) -> dict[str, Any] | None
             "paper_name": name,
             "rel_path": rel_path,
             "paper_title": f"{series} · {tpl['topic']}",
+            "paper_meta": {
+                **extract_paper_meta(text, name, rel_path),
+                **({"window": source_meta["window"]} if source_meta.get("window") else {}),
+                **({"paper_code": source_meta["code"]} if source_meta.get("code") else {}),
+            },
         }
     # A genuinely new past paper: derive a stable key and brief so it can be shown/generated.
     digest = hashlib.sha256(((name or "") + "|" + brief[:1200]).encode("utf-8", "ignore")).hexdigest()[:8]
@@ -1855,6 +1868,7 @@ def classify_paper(text: str, name: str, rel_path: str) -> dict[str, Any] | None
         "context": context,
         "brief": brief,
         "key_facts": [f"**{series} past paper:** {b}" for b in bullets[:5]],
+        "paper_meta": extract_paper_meta(text, name, rel_path),
     }
 
 
@@ -1928,6 +1942,7 @@ def _unseen_template(paper: dict[str, Any]) -> dict[str, Any]:
         "python": None,
         "unseen": True,
         "paper_name": paper.get("paper_name"),
+        "paper_meta": paper.get("paper_meta") or {},
     }
 
 
@@ -1936,6 +1951,7 @@ def _candidate_paper_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         rows = conn.execute(
             "SELECT id, name, rel_path, ext, unit_id, doc_type, topic, text_content "
             "FROM files WHERE length(text_content) > 400 AND lower(text_content) LIKE '%set task brief%' "
+            "AND unit_id != 'inbox' "
             "ORDER BY created_at DESC, id DESC LIMIT 400"
         ).fetchall()
     except sqlite3.Error:
@@ -2207,8 +2223,9 @@ def _make_generated_exam(tpl: dict[str, Any], tpl_fields: dict[str, Any], tpl_ex
         "series": tpl["series"],
         "source": tpl["source"],
         "generated_variant": True,
+        **({"paper_meta": tpl["paper_meta"]} if tpl.get("paper_meta") else {}),
     })
-    return {
+    bundle = {
         "id": f"{base_id}-exam",
         "title": f"Generated exam paper · {tpl['topic']} + {unit3['org']}",
         "unit_id": "unit4",
@@ -2227,6 +2244,7 @@ def _make_generated_exam(tpl: dict[str, Any], tpl_fields: dict[str, Any], tpl_ex
             "mark_scheme": unit3["mark_scheme"],
         },
     }
+    return attach_paper_documents(bundle)
 
 
 def generate_varied_bundle(

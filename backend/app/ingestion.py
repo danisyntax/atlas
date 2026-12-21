@@ -24,6 +24,7 @@ from .config import (
     ensure_dirs,
 )
 from .db import get_setting, json_load, now_iso, set_setting
+from .exam_papers import classify_exam_paper
 
 MAX_SINGLE_UPLOAD = 1024 * 1024 * 1024  # 1 GB per individual upload request
 MAX_TEXT_CHARS = 1_200_000
@@ -410,6 +411,11 @@ def heuristic_classify(name: str, rel_path: str, ext: str, text: str) -> dict[st
     text_l = (text or "")[:5000].lower()
     full_l = f"{both_l} {name_l} {text_l}"
 
+    # Genuine Pearson past-paper booklets live in their own Exam papers section.
+    exam = classify_exam_paper(name, rel_path, ext, text)
+    if exam:
+        return exam
+
     # Explicit single-unit pins in filename/path (e.g. "Unit 3 Revision Guide.pdf")
     name_has_u3 = bool(re.search(r"\b(?:unit\s*3|u3|31770h?)\b", both_l))
     name_has_u4 = bool(re.search(r"\b(?:unit\s*4|u4|31771h?)\b", both_l))
@@ -647,10 +653,12 @@ def _insert_file(
 
     text, preview_type, meta = parse_file(dest, ext_clean, data=data)
     cls = heuristic_classify(name, rel_path, ext_clean, text)
-    meta = {**meta, **(meta_extra or {})}
+    meta = {**meta, **(cls.get("meta") or {}), **(meta_extra or {})}
     if source_kind == "seed":
-        sort_status_actual = "confirmed" if cls["unit_id"] in ("unit3", "unit4") else "inbox"
+        sort_status_actual = "confirmed" if cls["unit_id"] in ("unit3", "unit4", "exams") else "inbox"
         cls["sort_reason"] = f"Preloaded official/mock seed — {cls['sort_reason']}"
+    elif cls["unit_id"] == "exams":
+        sort_status_actual = "confirmed"
     else:
         sort_status_actual = sort_status if cls["unit_id"] in ("unit3", "unit4") else "inbox"
 

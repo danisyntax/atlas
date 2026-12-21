@@ -1,4 +1,4 @@
-export type UnitId = 'unit3' | 'unit4' | 'inbox'
+export type UnitId = 'unit3' | 'unit4' | 'inbox' | 'exams'
 
 export interface ExamSession {
   id: string

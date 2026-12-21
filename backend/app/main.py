@@ -38,6 +38,7 @@ from .db import (
 )
 from .generators import generate_bundle
 from .past_papers import check_papers, public_past_papers
+from .exam_papers import attach_paper_documents
 from .graders import grade_flowchart, grade_testplan, grade_u3_task
 from .progress import (
     complete_for_check,
@@ -1049,10 +1050,14 @@ def update_file(file_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any
         if not row:
             raise HTTPException(404, "File not found")
         unit_id = body.get("unit_id", row["unit_id"])
-        if unit_id not in ("unit3", "unit4", "inbox"):
-            raise HTTPException(400, "unit_id must be unit3, unit4 or inbox")
+        if unit_id not in ("unit3", "unit4", "inbox", "exams"):
+            raise HTTPException(400, "unit_id must be unit3, unit4, inbox or exams")
         changed = unit_id != row["unit_id"]
-        fallback = f"Unit {unit_id[-1]} materials" if unit_id != "inbox" else "General IT & reference"
+        fallback = (
+            "Past exam papers" if unit_id == "exams"
+            else f"Unit {unit_id[-1]} materials" if unit_id != "inbox"
+            else "General IT & reference"
+        )
         assignment = str(body.get("assignment", fallback if changed else row["assignment"]) or "")[:140]
         topic = str(body.get("topic", ("General IT" if unit_id == "inbox" else "") if changed else row["topic"]) or "")[:140]
         doc_type = str(body.get("doc_type", row["doc_type"]) or "")[:80]
@@ -1060,7 +1065,9 @@ def update_file(file_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any
         if sort_status not in ("pending", "confirmed", "inbox"):
             sort_status = row["sort_status"]
         if body.get("confirm"):
-            sort_status = "confirmed" if unit_id in ("unit3", "unit4") else "inbox"
+            sort_status = "confirmed" if unit_id in ("unit3", "unit4", "exams") else "inbox"
+        elif unit_id == "exams":
+            sort_status = "confirmed"
         elif unit_id == "inbox" and row["sort_status"] == "confirmed":
             sort_status = "inbox"
         conn.execute(
@@ -1101,9 +1108,9 @@ def confirm_files(body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
             if not isinstance(ids, list):
                 raise HTTPException(400, "file_ids must be a list")
             placeholders = ",".join("?" for _ in ids)
-            cur = conn.execute(f"UPDATE files SET sort_status='confirmed' WHERE id IN ({placeholders}) AND unit_id IN ('unit3','unit4')", ids)
+            cur = conn.execute(f"UPDATE files SET sort_status='confirmed' WHERE id IN ({placeholders}) AND unit_id IN ('unit3','unit4','exams')", ids)
         else:
-            cur = conn.execute("UPDATE files SET sort_status='confirmed' WHERE sort_status='pending' AND unit_id IN ('unit3','unit4')")
+            cur = conn.execute("UPDATE files SET sort_status='confirmed' WHERE sort_status='pending' AND unit_id IN ('unit3','unit4','exams')")
         return {"confirmed": cur.rowcount, "storage": _storage_info(conn)}
 
 
@@ -1119,7 +1126,11 @@ def reclassify_files(body: dict[str, Any] = Body(default={})) -> dict[str, Any]:
         pending_for_ai: list[str] = []
         for r in rows:
             cls = heuristic_classify(r["name"], r["rel_path"], r["ext"], r["text_content"] or "")
-            status = "pending" if cls["unit_id"] in ("unit3", "unit4") else "inbox"
+            status = (
+                "pending" if cls["unit_id"] in ("unit3", "unit4")
+                else "confirmed" if cls["unit_id"] == "exams"
+                else "inbox"
+            )
             conn.execute(
                 "UPDATE files SET unit_id=?, assignment=?, topic=?, doc_type=?, confidence=?, sort_reason=?, sort_status=? WHERE id=?",
                 (cls["unit_id"], cls["assignment"], cls["topic"], cls["doc_type"], cls["confidence"], cls["sort_reason"], status, r["id"]),
@@ -1229,7 +1240,7 @@ def tutor_chat(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 def exam_questions() -> dict[str, Any]:
     with get_db() as conn:
         questions = get_content(conn, "exam_questions")
-        bundles = list(reversed(get_content(conn, "exam_bundles")))
+        bundles = [attach_paper_documents(b) for b in reversed(get_content(conn, "exam_bundles"))]
         # Checks the Library + materials inbox every time so a newly uploaded past-paper
         # ZIP/PDF is picked up immediately by the scenario generator.
         past_papers = check_papers(conn)
