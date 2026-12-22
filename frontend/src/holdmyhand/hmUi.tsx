@@ -185,24 +185,28 @@ export function resolveActivityAnnotations(
   step?: HmStepExt | null,
 ): HmAnnotationExt[] {
   const teacher = (lesson.annotations || []).filter((a) => a.layer !== 'learner') as HmAnnotationExt[]
-  const reqIds = new Set<string>(step?.requirement_ids || [])
+  const reqIds = new Set<string>()
+  if (step?.requirement_ids?.length) for (const rid of step.requirement_ids) reqIds.add(rid)
   for (const s of (activity.steps || []) as HmStepExt[]) {
     for (const rid of s.requirement_ids || []) reqIds.add(rid)
   }
+  const isForActivity = (a: HmAnnotationExt) =>
+    a.activity_id === activity.id || ((a as any).activity_ids || []).includes(activity.id)
 
-  // If DeepSeek populated requirement_ids, prefer those exact shared annotations
+  // If DeepSeek populated requirement_ids, use the shared requirement links.
   if (reqIds.size > 0) {
-    const matched = teacher.filter((a) => reqIds.has(a.id))
-    const direct = teacher.filter((a) => a.activity_id === activity.id && !reqIds.has(a.id))
-    return [...matched, ...direct]
+    const matched = teacher.filter((a) => (a.requirement_ids || []).some((rid) => reqIds.has(rid)) && (isForActivity(a) || (a.requirement_ids || []).some((rid) => reqIds.has(rid))))
+    const direct = teacher.filter((a) => isForActivity(a) && !matched.includes(a))
+    const seen = new Set<string>()
+    return [...matched, ...direct].filter((a) => {
+      if (seen.has(a.id)) return false
+      seen.add(a.id)
+      return true
+    }).sort((a, b) => a.page - b.page)
   }
 
-  // Check shared_activity_ids if provided
-  const byShared = teacher.filter(
-    (a) => a.activity_id === activity.id || (a.shared_activity_ids || []).includes(activity.id),
-  )
-
   // Legacy fallback for Unit 4: Programming / Pseudocode / Test Plan / Evaluation need brief (p.6) + limits (p.7)
+  const byShared = teacher.filter(isForActivity)
   if (lesson.unit_id === 'unit4' && activity.tool !== 'flowchart') {
     const hasLimits = byShared.some((a) => a.page === 7)
     const hasBrief = byShared.some((a) => a.page === 6)
@@ -212,14 +216,12 @@ export function resolveActivityAnnotations(
       if (!hasLimits) extra.push(...teacher.filter((a) => a.page === 7))
     }
     const seen = new Set<string>()
-    const combined = [...extra, ...byShared].filter((a) => {
+    return [...extra, ...byShared].filter((a) => {
       if (seen.has(a.id)) return false
       seen.add(a.id)
       return true
-    })
-    return combined.sort((a, b) => a.page - b.page)
+    }).sort((a, b) => a.page - b.page)
   }
-
   return byShared
 }
 
@@ -228,9 +230,20 @@ export function resolveStepAnnotation(
   activity: HmActivity,
   step?: HmStepExt | null,
 ): HmAnnotationExt | null {
+  const teacher = (lesson.annotations || []).filter((a) => a.layer !== 'learner') as HmAnnotationExt[]
+  const isForActivity = (a: HmAnnotationExt) =>
+    a.activity_id === activity.id || ((a as any).activity_ids || []).includes(activity.id)
+  const stepReqIds = new Set<string>(step?.requirement_ids || [])
+  if (stepReqIds.size > 0) {
+    const exact = teacher.filter((a) => (a.requirement_ids || []).some((rid) => stepReqIds.has(rid)))
+    if (exact.length) {
+      // Prefer a phrase shared with this activity; then the first exact requirement match.
+      return exact.find(isForActivity) || exact[0]
+    }
+  }
   const list = resolveActivityAnnotations(lesson, activity, step)
   if (step?.requirement_ids?.length) {
-    const hit = list.find((a) => step.requirement_ids!.includes(a.id))
+    const hit = list.find((a) => (a.requirement_ids || []).some((rid) => step.requirement_ids!.includes(rid)))
     if (hit) return hit
   }
   const pageText = String(step?.evidence?.page ?? '')

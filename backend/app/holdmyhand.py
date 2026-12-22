@@ -502,7 +502,15 @@ def _evaluate_flowchart(lesson: dict[str, Any], activity: dict[str, Any], answer
     if not ends:
         ends = [i for i in by_id if types[i] in ("end", "terminator")][-1:]
     has_start_end = bool(starts and ends)
-    checks.append(_check("has_start_end", "One START and one END oval", "pass" if has_start_end else "missing", "START and END found." if has_start_end else "Add a START oval and an END oval.", {"nodes": starts + ends}))
+    if has_start_end:
+        start_end_detail = "START and END found."
+    elif starts and not ends:
+        start_end_detail = "START found; add an END oval and link every path to it."
+    elif ends and not starts:
+        start_end_detail = "END found; add a START oval at the top."
+    else:
+        start_end_detail = "Add a START oval and an END oval."
+    checks.append(_check("has_start_end", "One START and one END oval", "pass" if has_start_end else "missing", start_end_detail, {"nodes": starts + ends}))
     valid_types = {"start", "end", "input", "output", "process", "decision", "terminator"}
     bad_types = [i for i in by_id if types[i] not in valid_types]
     needed_types = {"input", "output", "process", "decision"}

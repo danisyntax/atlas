@@ -428,7 +428,8 @@ def test_coach_offline_reviewed_exam_withheld_and_policy_refusal(client):
         client.put("/api/settings/ai", json={"mode": "offline"})
         r = client.post("/api/holdmyhand/coach", json={**base, "question": "Why does 4 fail but 5 pass?"}).json()
         assert r["allowed"] is True and r["source"] == "reviewed_offline"
-        assert "**Evidence** — page 6" in r["answer"]
+        assert f"**Evidence** — page {act['steps'][0]['evidence']['page']}" in r["answer"]
+        assert act["steps"][0]["evidence"]["quote"] and act["steps"][0]["hints"]
         assert r["citations"] and r["citations"][0]["page"] == act["steps"][0]["evidence"]["page"]
 
         refused = client.post("/api/holdmyhand/coach", json={**base, "question": "Give me the answers to the Unit 4 exam."}).json()
@@ -490,3 +491,37 @@ def test_exam_export_guard_and_measured_annotation_rects(client):
     assert sub.status_code == 200
     rev_after = client.get(f"/api/holdmyhand/sessions/{exam['id']}/export?type=revision")
     assert rev_after.status_code == 200 and rev_after.content[:5] == b"%PDF-"
+
+
+def test_u4_typing_steps_have_specific_teaching_detail_and_matched_evidence(client):
+    """Every Unit 4 typing step carries its own reason, hints, check and requirement evidence."""
+    lesson = client.get("/api/holdmyhand/lessons/u4-jan2026-typing").json()
+    reqs = {r["id"]: r for r in lesson["requirements"]}
+    generic_why = "Follow the reviewed chart: each decision shows its labelled branch and destination as it appears."
+    generic_quote = "Produce pseudocode that a software developer could use"
+    seen_whys: list[str] = []
+    for act in lesson["activities"]:
+        for step in act["steps"]:
+            assert len(step["hints"]) == 2, (act["id"], step["id"])
+            assert step["result"]["check"], (act["id"], step["id"])
+            assert step["why"] and step["why"] != generic_why and step["why"] != step["goal"], (act["id"], step["id"])
+            seen_whys.append(step["why"])
+            first = step["requirement_ids"][0]
+            assert step["evidence"]["page"] == reqs[first]["page"], (act["id"], step["id"])
+            assert step["evidence"]["quote"] == reqs[first]["quote"], (act["id"], step["id"])
+            if act["id"] == "u4-a2-pseudocode":
+                assert step["evidence"]["quote"] != generic_quote or step["id"] == "u4-pseudo-01", step["id"]
+        # Within one activity, explanations are step specific rather than one repeated sentence.
+        whys = [s["why"] for s in act["steps"]]
+        assert len(set(whys)) == len(whys), act["id"]
+
+
+def test_flowchart_rubric_names_the_missing_end_when_start_exists(client):
+    res = client.post("/api/holdmyhand/check", json={
+        "lesson_id": "u4-jan2026-typing", "activity_id": "u4-a1-flowchart", "mode": "guided",
+        "answer": {"flowchart": {"nodes": [{"id": "s", "type": "start", "label": "START", "x": 0, "y": 0, "w": 120, "h": 50}], "edges": []}},
+    }).json()
+    check = next(c for c in res["checks"] if c["id"] == "has_start_end")
+    assert check["status"] == "missing"
+    assert "START found" in check["detail"] and "END" in check["detail"]
+    assert check["detail"] != "Add a START oval and an END oval."

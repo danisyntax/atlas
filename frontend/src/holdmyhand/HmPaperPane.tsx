@@ -552,9 +552,11 @@ export default function HmPaperPane({
     </div>
   )
 
-  // Generated booklet: facts and requirements, no original PDF.
+  // Generated booklet: authored booklet facts when present, with a legacy fallback for older packs.
   if (isGenerated) {
     const facts = lesson.facts
+    const booklet = facts.booklet as { heading?: string; brief?: string; rules?: string[]; tables?: { title: string; rows: Record<string, any>[] }[]; examples?: { prompt: string; answer: string }[] } | undefined
+    const isPracticeFamily = Boolean((lesson as any).practice_family || lesson.family_id && !['u4-typing', 'u3-smart-town'].includes(lesson.family_id))
     return (
       <div className="hm-paper-pane">
         {paperTopBar}
@@ -564,12 +566,37 @@ export default function HmPaperPane({
               <span className="eyebrow">Atlas practice booklet · {lesson.paper_code}</span>
               <h3>{lesson.title}</h3>
               <p>{lesson.subtitle}</p>
-              <div className="hm-gb-meta"><span>Generated variant {lesson.variant_seed}</span><span>{lesson.total_marks} marks</span><span>{lesson.activities.length} activities</span></div>
-              <div className="hm-gb-warning">No official examiner report or matched mark scheme applies to this booklet. Checks give Atlas practice feedback only.</div>
+              <div className="hm-gb-meta">
+                <span>{isPracticeFamily ? (lesson.family_title || 'Atlas-authored practice') : lesson.variant_seed ? `Generated variant ${lesson.variant_seed}` : 'Atlas practice'}</span>
+                <span>{lesson.total_marks} marks</span>
+                <span>{lesson.activities.length} activities</span>
+              </div>
+              <div className="hm-gb-warning">Atlas-authored practice booklet — not a Pearson paper. No official examiner report or matched mark scheme applies; checks give Atlas practice feedback only.</div>
             </div>
             <section className="hm-gb-page">
-              <h4>Set task brief & information</h4>
-              {lesson.unit_id === 'unit4' ? (
+              <h4>{booklet?.heading || 'Set task brief & information'}</h4>
+              {booklet ? (
+                <>
+                  {booklet.brief && <p>{booklet.brief}</p>}
+                  {Array.isArray(booklet.rules) && booklet.rules.length > 0 && (
+                    <ul>{booklet.rules.map((r, i) => <li key={i}>{r}</li>)}</ul>
+                  )}
+                  {Array.isArray(booklet.tables) && booklet.tables.map((table, ti) => (
+                    <div key={ti} className="hm-gb-table">
+                      <h5>{table.title}</h5>
+                      <table>
+                        <thead><tr>{Object.keys(table.rows?.[0] || {}).map(k => <th key={k}>{k}</th>)}</tr></thead>
+                        <tbody>{(table.rows || []).map((row, ri) => <tr key={ri}>{Object.keys(table.rows[0] || {}).map(k => <td key={k}>{String(row[k] ?? '')}</td>)}</tr>)}</tbody>
+                      </table>
+                    </div>
+                  ))}
+                  {Array.isArray(booklet.examples) && booklet.examples.length > 0 && (
+                    <div className="hm-gb-examples">
+                      {booklet.examples.map((ex, i) => <p key={i}><strong>{ex.prompt}</strong> {ex.answer}</p>)}
+                    </div>
+                  )}
+                </>
+              ) : lesson.unit_id === 'unit4' ? (
                 <>
                   <p>A company wants a program to test a user's typing speed and accuracy using a randomly generated group of characters.</p>
                   <ul>
@@ -589,7 +616,7 @@ export default function HmPaperPane({
                   </ul>
                 </>
               )}
-              {lesson.variation_notes?.length > 0 && <div className="hm-gb-variation"><strong>Deliberate changes from the original paper</strong><ul>{lesson.variation_notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul></div>}
+              {!isPracticeFamily && lesson.variation_notes?.length > 0 && <div className="hm-gb-variation"><strong>Deliberate changes from the original paper</strong><ul>{lesson.variation_notes.map((n: string, i: number) => <li key={i}>{n}</li>)}</ul></div>}
             </section>
             {lesson.activities.map(act => (
               <section key={act.id} className={cls('hm-gb-page', act.id === activeActivity.id && 'active')}>

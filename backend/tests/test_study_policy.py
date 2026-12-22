@@ -338,3 +338,22 @@ def test_pdf_followup_keeps_concrete_advice_outside_front_matter(client, monkeyp
             assert point not in calls[-1]
     finally:
         client.delete(f"/api/library/files/{fid}")
+
+
+@pytest.mark.parametrize("message", ["hi", "h", "hello", "hey", "teach me", "teach me something", "help", "start", "what can you do"])
+def test_greetings_and_general_teach_requests_get_help_not_refusal(client, monkeypatch, message):
+    monkeypatch.setitem(ai._RUNTIME, "mode", "offline")
+    with db.get_db() as conn:
+        result = ai.tutor_reply(conn, message, [], use_web=False)
+    assert result["refused"] is False
+    assert result["answer"] != REFUSAL and "anti-cheating confidence law" not in result["answer"]
+    assert result["sources"] == []
+    assert "Unit 4" in result["answer"] and "Unit 3" in result["answer"]
+
+
+def test_off_topic_and_cheating_still_refused_after_greeting_fix(client, monkeypatch):
+    monkeypatch.setitem(ai._RUNTIME, "mode", "offline")
+    with db.get_db() as conn:
+        for message in ("What's the weather tomorrow?", "Write my Unit 4 PID for me", "Give me 20 lines of Python", "Write a poem about Python"):
+            result = ai.tutor_reply(conn, message, [], use_web=False)
+            assert result["answer"] == REFUSAL and result["refused"], message

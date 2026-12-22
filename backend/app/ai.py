@@ -1238,6 +1238,14 @@ def tutor_reply(
     history = study_policy.clean_history(history)
     if study_policy.extends_code(message, history):
         return _decline()
+    opener = study_policy.help_opener(message)
+    if opener:
+        _reset_last_meta()
+        return {
+            "answer": opener, "sources": [], "reasoning": "", "refused": False,
+            "ai_error": None, "used_ai": False, "web_used": False, "mode": _RUNTIME["mode"],
+            "online": not is_offline_mode(), "ai_configured": ai_configured(),
+        }
     document = _library_request(conn, message, unit_filter, history)
     if document and study_policy.unsafe_material(document[0]["content"]):
         return _decline()

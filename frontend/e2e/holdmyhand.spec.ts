@@ -107,10 +107,10 @@ test('First visit chooses a paper, then Watch builds the flowchart with the brie
   })
   expect(await canvasHasInk(page)).toBeTruthy()
   await expect(page.locator('.hm-ann-tag')).toHaveCount(0)
-  const randomGroup = page.getByRole('button', { name: 'Teaching highlight: Random group' })
-  await expect(randomGroup).toBeVisible()
+  const inputHighlight = page.getByRole('button', { name: 'Teaching highlight: Inputs: names and count' })
+  await expect(inputHighlight).toBeVisible()
   const overlayBox = await page.locator('.hm-annot-overlay').boundingBox()
-  const highlightBox = await randomGroup.boundingBox()
+  const highlightBox = await inputHighlight.boundingBox()
   expect(highlightBox!.width).toBeLessThan(overlayBox!.width * 0.55)
   await page.getByRole('button', { name: 'Close paper' }).click()
   await expect(page.locator('.hmf-node-g')).toHaveCount(2)
@@ -192,13 +192,19 @@ test('Guided paper highlights are translucent in reverse drags, survive view cha
 
   await page.getByRole('button', { name: 'Paper', exact: true }).click()
   await page.waitForSelector('.hm-paper-sheet canvas', { timeout: 15000 })
-  await expect(page.locator('.hm-paper-page-control input')).toHaveValue('6')
-  await page.waitForTimeout(500)
+  await expect(page.locator('.hm-paper-page-control input')).toHaveValue('8')
+  await page.waitForFunction(() => {
+    const c = document.querySelector('.hm-paper-sheet canvas') as HTMLCanvasElement | null
+    return !!c && c.width > 100 && c.height > 100
+  })
+  await page.waitForTimeout(700)
   await page.getByRole('button', { name: /Annotate/ }).click()
   await page.getByRole('button', { name: 'Highlight', exact: true }).click()
   await expect(page.locator('.hm-paper-text-layer.selectable')).toBeVisible()
   await page.getByRole('button', { name: 'Area', exact: true }).click()
   const overlay = page.locator('.hm-annot-overlay')
+  await expect(overlay).toBeVisible()
+  await page.waitForTimeout(300)
   const ob = await overlay.boundingBox()
   const vh = page.viewportSize()!.height
   const y = Math.min(ob!.y + ob!.height * 0.60, Math.max(ob!.y + 30, vh - 44))
@@ -237,7 +243,7 @@ test('Guided paper highlights are translucent in reverse drags, survive view cha
   await page.getByRole('button', { name: 'Close paper' }).click()
   await expect(page.locator('.hmf-node-g')).toHaveCount(1)
   await page.getByRole('button', { name: 'Paper', exact: true }).click()
-  await expect(page.locator('.hm-paper-page-control input')).toHaveValue('6')
+  await expect(page.locator('.hm-paper-page-control input')).toHaveValue('8')
   await expect(page.locator('.hm-paper-zoom')).toHaveText(zoomAfter)
   await expect(page.locator('.hm-ann-highlight.learner')).toHaveCount(1)
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .hm_u4_extras import U4_TYPING_EXTRAS
+
 U4_FLOW_ACT = "u4-a1-flowchart"
 U4_PSEUDO_ACT = "u4-a2-pseudocode"
 U4_TEST_ACT = "u4-a3-testplan"
@@ -321,6 +323,7 @@ def u4_flow_steps(min_chars: int, max_chars: int) -> list[dict[str, Any]]:
     nodes: list[str] = []
     edges: list[str] = []
     steps: list[dict[str, Any]] = []
+    req_by_id = {r["id"]: r for r in u4_requirements(min_chars, max_chars)}
     for sid, title, goal, add_nodes, add_edges, active, reqs, pause, extra in plan:
         for n in add_nodes:
             if n not in nodes:
@@ -332,10 +335,13 @@ def u4_flow_steps(min_chars: int, max_chars: int) -> list[dict[str, Any]]:
         for key in ("variables", "outputs", "tool_state"):
             if key in extra:
                 frame[key] = extra[key]
+        x = U4_TYPING_EXTRAS.get(sid, {})
+        primary = req_by_id.get(reqs[0], {})
         steps.append(make_step(
-            sid, title, goal, page=6, quote="The program should: • generate a random group of characters • display the characters the user must enter",
-            explanation="Follow the reviewed chart: each decision shows its labelled branch and destination as it appears.",
-            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why", ""), prediction=extra.get("prediction"),
+            sid, title, goal, page=primary.get("page", 6), quote=primary.get("quote", ""),
+            explanation=primary.get("description", "") or x.get("why", ""),
+            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why") or x.get("why", ""),
+            prediction=extra.get("prediction"), hints=x.get("hints", []), result=("", "", x.get("check", "")),
             assessment="Activity 1 is assessed on accurate BCS symbols, full coverage, complete links and robust retry paths.",
             transfer="Change the limits to 6–12 and state which two shapes change.",
         ))
@@ -398,16 +404,20 @@ def u4_pseudo_steps(min_chars: int, max_chars: int, pseudo: list[dict[str, Any]]
          "p_end", "p_end", ["req-u4-outputs"], None, {}, {}),
     ]
     steps: list[dict[str, Any]] = []
+    req_by_id = {r["id"]: r for r in u4_requirements(min_chars, max_chars)}
     for sid, title, goal, first_id, last_id, reqs, pause, extra, _ in plan:
         a = by_id[first_id]; b = by_id[last_id]
         frame: dict[str, Any] = {"pseudocode_lines": [a, b], "pseudocode_until": b, "active_ids": [f"line-{i}" for i in range(a, b + 1)]}
         for key in ("variables", "outputs", "tool_state"):
             if key in extra:
                 frame[key] = extra[key]
+        x = U4_TYPING_EXTRAS.get(sid, {})
+        primary = req_by_id.get(reqs[0], {})
         steps.append(make_step(
-            sid, title, goal, page=8, quote="Produce pseudocode that a software developer could use",
-            explanation="The worked pseudocode uses REPEAT … UNTIL for validation and WHILE for the comparison loop.",
-            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why", ""), prediction=extra.get("prediction"),
+            sid, title, goal, page=primary.get("page", 8), quote=primary.get("quote", ""),
+            explanation=primary.get("description", "") or x.get("why", ""),
+            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why") or x.get("why", ""),
+            prediction=extra.get("prediction"), hints=x.get("hints", []), result=("", "", x.get("check", "")),
             assessment="Activity 2 is assessed on hierarchy, indentation, precise logical operations and consistent naming.",
             transfer="Rewrite the count validation as a WHILE loop and state what must happen before it.",
         ))
@@ -487,16 +497,20 @@ def u4_python_steps(min_chars: int, max_chars: int, code: str) -> list[dict[str,
          {"tool_state": {"deterministic_tests": True, "interactive_evidence_required": True}}, {}),
     ]
     steps: list[dict[str, Any]] = []
+    req_by_id = {r["id"]: r for r in u4_requirements(min_chars, max_chars)}
     for sid, title, goal, (a, b), reqs, pause, extra, _ in plan:
         frame: dict[str, Any] = {"python_lines": [a, b], "python_until": b, "active_ids": [f"py-{i}" for i in range(a, b + 1)]}
         for key in ("variables", "outputs", "tool_state"):
             if key in extra:
                 frame[key] = extra[key]
+        x = U4_TYPING_EXTRAS.get(sid, {})
+        primary = req_by_id.get(reqs[0], {})
         steps.append(make_step(
-            sid, title, goal, page=9 if sid == "u4-code-11" else 6,
-            quote="write a program that meets the scenario requirements" if sid == "u4-code-11" else "calculate the number of characters entered correctly.",
-            explanation="The worked Python program is reviewed and passes deterministic normal, boundary and abnormal tests.",
-            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why", ""), prediction=extra.get("prediction"),
+            sid, title, goal, page=primary.get("page", 9 if sid == "u4-code-11" else 6),
+            quote=primary.get("quote", ""),
+            explanation=primary.get("description", "") or x.get("why", ""),
+            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why") or x.get("why", ""),
+            prediction=extra.get("prediction"), hints=x.get("hints", []), result=("", "", x.get("check", "")),
             assessment="Activity 4 program (24 marks) and testing (6 marks) are assessed separately.",
             transfer="Change MIN_CHARS and MAX_CHARS to 6 and 12. List the lines and tests that must change.",
         ))
@@ -529,15 +543,19 @@ def u4_testplan_steps(min_chars: int, max_chars: int, rows: list[dict[str, Any]]
           "prediction": ("Is the illustrative 7.5 seconds real test evidence?", "No — it is labelled illustrative.", "Evidence must come from executing the program.")}, {}),
     ]
     steps: list[dict[str, Any]] = []
+    req_by_id = {r["id"]: r for r in u4_requirements(min_chars, max_chars)}
     for sid, title, goal, visible, focus, reqs, pause, extra, _ in plan:
         frame = {"tool_state": {"rows_visible": min(visible, len(rows)), "rows_total": len(rows), "focus": focus,
                                 "covered_types": sorted({str(r.get("type") or "") for r in rows[:visible] if r.get("type")})}}
+        x = U4_TYPING_EXTRAS.get(sid, {})
+        primary = req_by_id.get(reqs[0], {})
         steps.append(make_step(
-            sid, title, goal, page=8, quote="Use the document testplan.rtf to plan the testing of your complete program.",
-            explanation="A strong plan uses normal, abnormal and extreme data with specific expected results.",
-            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why", ""), prediction=extra.get("prediction"),
+            sid, title, goal, page=primary.get("page", 8), quote=primary.get("quote", ""),
+            explanation=primary.get("description", "") or x.get("why", ""),
+            reqs=reqs, frame=frame, pause_for=pause, why=extra.get("why") or x.get("why", ""),
+            prediction=extra.get("prediction"), hints=x.get("hints", []), result=("", "", x.get("check", "")),
             assessment="Activity 3 is worth 6 marks; actual results are recorded in Activity 4 testing evidence.",
-            transfer=f"If the limits became 6–12, write the four boundary values.",
+            transfer="If the limits became 6–12, write the four boundary values.",
         ))
     return steps
 
@@ -561,12 +579,16 @@ def u4_evaluation_steps() -> list[dict[str, Any]]:
          {"why": "A strong evaluation acknowledges a real limitation instead of claiming perfection."}, {}),
     ]
     steps: list[dict[str, Any]] = []
+    req_by_id = {r["id"]: r for r in u4_requirements(5, 15)}
     for sid, title, goal, section, reqs, pause, extra, _ in plan:
+        x = U4_TYPING_EXTRAS.get(sid, {})
+        primary = req_by_id.get(reqs[0], {})
         steps.append(make_step(
-            sid, title, goal, page=9, quote="Evaluate your program solution.",
-            explanation="Cover requirements, quality/performance, coding conventions and changes made during development.",
+            sid, title, goal, page=primary.get("page", 9), quote=primary.get("quote", "Evaluate your program solution."),
+            explanation=primary.get("description", ""),
             reqs=reqs, frame={"tool_state": {"section": section}}, pause_for=pause,
-            why=extra.get("why", ""), prediction=extra.get("prediction"),
+            why=extra.get("why") or x.get("why", ""), prediction=extra.get("prediction"),
+            hints=x.get("hints", []), result=("", "", x.get("check", "")),
             assessment="Activity 5 is worth 12 marks; no official mark is invented by Atlas.",
             transfer="Write one evidence-backed paragraph about a limitation and what you would change next.",
         ))

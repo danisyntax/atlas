@@ -69,6 +69,7 @@ def _flow_steps(prefix: str, plan: list[dict[str, Any]], reqs: dict[str, dict[st
             quote=first_req["quote"], explanation=item.get("why") or first_req["description"],
             reqs=req_ids, frame=frame, pause_for=item.get("pause"), why=item.get("why", ""),
             prediction=item.get("prediction"),
+            hints=item.get("hints") or [f"Next action: {item['goal']}", f"Rule behind it: {item.get('why') or first_req['description']}"],
             assessment="Atlas practice feedback checks the reviewed rules for this scenario; no official mark is awarded.",
             transfer=item.get("transfer") or "Change one boundary value and predict the new result.",
         ))
@@ -89,6 +90,7 @@ def _pseudo_steps(prefix: str, plan: list[dict[str, Any]], pseudo: list[dict[str
             f"{prefix}-pseudo-{item['n']:02d}", item["title"], item["goal"], page=first_req["page"], quote=first_req["quote"],
             explanation=item.get("why") or first_req["description"], reqs=item["reqs"], frame=frame,
             pause_for=item.get("pause"), why=item.get("why", ""), prediction=item.get("prediction"),
+            hints=item.get("hints") or [f"Next action: {item['goal']}", f"Rule behind it: {item.get('why') or first_req['description']}"],
             assessment="Atlas practice feedback checks hierarchy, precise logical operations and consistent naming.",
             transfer=item.get("transfer") or "Rewrite one loop with a different loop keyword and explain the change.",
         ))
@@ -120,6 +122,7 @@ def _python_steps(prefix: str, code: str, plan: list[dict[str, Any]], reqs: dict
             page=first_req["page"] if item.get("use_req_page", True) else booklet_page,
             quote=first_req["quote"], explanation=item.get("why") or first_req["description"], reqs=item["reqs"],
             frame=frame, pause_for=item.get("pause"), why=item.get("why", ""), prediction=item.get("prediction"),
+            hints=item.get("hints") or [f"Next action: {item['goal']}", f"Rule behind it: {item.get('why') or first_req['description']}"],
             assessment="Atlas practice feedback runs deterministic tests on your code and checks saved genuine run evidence.",
             transfer=item.get("transfer") or "Change one rule constant and rerun the boundary tests.",
         ))
@@ -137,10 +140,34 @@ def _testplan_steps(prefix: str, plan: list[dict[str, Any]], rows: list[dict[str
             f"{prefix}-test-{item['n']:02d}", item["title"], item["goal"], page=first_req["page"], quote=first_req["quote"],
             explanation=item.get("why") or first_req["description"], reqs=item["reqs"], frame=frame,
             pause_for=item.get("pause"), why=item.get("why", ""), prediction=item.get("prediction"),
+            hints=item.get("hints") or [f"Next action: {item['goal']}", f"Rule behind it: {item.get('why') or first_req['description']}"],
             assessment="Atlas practice feedback checks normal, abnormal and boundary coverage and expected-result specificity.",
             transfer=item.get("transfer") or "Add one more boundary test for the rule you think is most likely to fail.",
         ))
     return steps
+
+
+_EVAL_WHY = {
+    "requirements": "A feature list is not an evaluation; each judgement needs evidence from your code or a real test run.",
+    "quality": "Quality and performance need technical vocabulary and evidence, not adjectives like 'good'.",
+    "conventions": "Conventions are choices; strong answers explain why they help someone maintaining the program.",
+    "changes": "A fix is only evidenced by rerunning the failing case and a nearby regression case.",
+    "limitations": "A strong evaluation acknowledges a real limitation instead of claiming perfection.",
+}
+_EVAL_HINTS = {
+    "requirements": ["Name a requirement, cite a code line or test result, then judge how well it is met.", "Use the frame: requirement, evidence, judgement, effect on the user."],
+    "quality": ["Mention helper functions, one pass over the data and clear error messages.", "Link each claim to a line or a test result."],
+    "conventions": ["Name your naming style, docstrings, comments and named constants.", "Explain the benefit of each choice to a maintainer."],
+    "changes": ["Describe the failing input, the cause, the change and the retest result.", "Use a real bug you found, not a made-up one."],
+    "limitations": ["Name one genuine limitation and who it affects.", "Say what you would improve next and why it would help the user."],
+}
+_EVAL_CHECK = {
+    "requirements": "Each requirement judgement cites specific code or test evidence.",
+    "quality": "The paragraph judges efficiency, robustness and readability with evidence.",
+    "conventions": "Named conventions are linked to a clear benefit.",
+    "changes": "A real change is recorded with cause and retest evidence.",
+    "limitations": "A limitation is stated with its user impact and a justified improvement.",
+}
 
 
 def _eval_steps(prefix: str, reqs: dict[str, dict[str, Any]], req_ids: list[str], worked_text: str) -> list[dict[str, Any]]:
@@ -159,7 +186,7 @@ def _eval_steps(prefix: str, reqs: dict[str, dict[str, Any]], req_ids: list[str]
             f"{prefix}-eval-{i:02d}", title, goal, page=req["page"], quote=req["quote"],
             explanation="Cover requirements, quality/performance, coding conventions, changes and limitations with evidence.",
             reqs=[rid], frame={"tool_state": {"section": section}}, pause_for=pause,
-            why="A feature list is not an evaluation; each judgement needs evidence.",
+            why=_EVAL_WHY[section], hints=_EVAL_HINTS[section], result=("", "", _EVAL_CHECK[section]),
             prediction=("What evidence supports your judgement here?", "A code line or observed test output.", "Cite the exact result or line rather than a general claim.") if section == "requirements" else None,
             assessment="Atlas practice feedback checks that each judgement is supported; no official mark is awarded.",
             transfer="Write one evidence-backed paragraph about a limitation and what you would change next.",

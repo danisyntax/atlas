@@ -202,6 +202,36 @@ def forbidden_request(text: str) -> bool:
     return False
 
 
+
+_GREETING = re.compile(
+    r"^(?:hi+|hello+|hey+|hiya|yo|good (?:morning|afternoon|evening)|h|"
+    r"help|help me|start|begin|get started|teach me|teach me something|"
+    r"what can you do|what do you do|how does this work|how do i start)[\s!,.?]*$"
+)
+
+
+def help_opener(text: str) -> str | None:
+    """Friendly, on-topic reply for greetings or a general request to be taught.
+
+    These are not policy violations and must never receive the anti-cheating refusal.
+    """
+    low = _normalise(text)
+    if not _GREETING.match(low):
+        return None
+    if re.match(r"^(?:hi+|hello+|hey+|hiya|yo|good (?:morning|afternoon|evening)|h)[\s!,.?]*$", low):
+        return (
+            "Hi! I'm Atlas, your BTEC Computing revision guide. I can teach Unit 3 "
+            "(project planning, PID, Gantt charts, risks, cost plans and evaluation) and Unit 4 "
+            "(flowcharts, pseudocode, testing, Python and exam technique). "
+            "What would you like to look at? For example: “Teach me validation loops for the typing speed program.”"
+        )
+    return (
+        "Happy to teach. Pick a topic to begin:\n"
+        "• Unit 4 — inputs and storage, validation loops, flowcharts, pseudocode, timing, accuracy or Python\n"
+        "• Unit 3 — PID, SMART objectives, Gantt charts, risks, cost plans or evaluation\n"
+        "For example: “Teach me validation for the typing speed program” or “How do I write a SMART objective?”"
+    )
+
 def has_topic(text: str) -> bool:
     """Use concrete subject terms as anchors, never bare 'quiz me' or 'what do I write?'."""
     low = _normalise(text)

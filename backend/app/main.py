@@ -80,7 +80,7 @@ from .python_runner import grade_python, run_code
 from .seed import init_db
 from .setup_imports import setup_files, sort_starters
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 
 
 @asynccontextmanager

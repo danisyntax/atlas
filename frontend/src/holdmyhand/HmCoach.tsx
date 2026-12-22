@@ -62,9 +62,9 @@ export default function HmCoach({ lesson, activity, mode, submitted = false, ses
     step.depth?.[depth] || step.why,
     `**Evidence** — page ${step.evidence.page}: “${step.evidence.quote}”. ${step.evidence.explanation}`,
     `**Demonstration** — ${step.demonstration.summary}`,
-    `**Check** — ${step.result.check}`,
+    step.result?.check ? `**Check** — ${step.result.check}` : '',
     `**Why it matters** — ${step.why}`,
-    `**Think** — ${step.prediction.prompt}`,
+    step.prediction?.prompt ? `**Think** — ${step.prediction.prompt}` : '',
   ].filter(Boolean).join('\n\n')
 
   const askCoach = async (customQuestion?: string) => {
@@ -120,17 +120,19 @@ export default function HmCoach({ lesson, activity, mode, submitted = false, ses
           <p>{step.evidence.explanation}</p>
         </div>
       </div>
-      <div className="hm-coach-why"><strong>Examiner view:</strong> {step.why}</div>
-      <div className="hm-coach-check"><strong>Check it:</strong> {step.result.check}</div>
+      {step.why && <div className="hm-coach-why"><strong>Why it matters:</strong> {step.why}</div>}
+      {step.result?.check && <div className="hm-coach-check"><strong>Check it:</strong> {step.result.check}</div>}
 
-      <div className="hm-predict-box">
-        <button type="button" className="hm-predict-toggle" onClick={() => setShowPrediction(v => !v)} aria-expanded={showPrediction}>{showPrediction ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Pause and predict: {step.prediction.prompt}</button>
-        {showPrediction && <div className="hm-predict-answer"><strong>{step.prediction.answer}</strong><p>{step.prediction.explanation}</p></div>}
-      </div>
+      {step.prediction?.prompt && (
+        <div className="hm-predict-box">
+          <button type="button" className="hm-predict-toggle" onClick={() => setShowPrediction(v => !v)} aria-expanded={showPrediction}>{showPrediction ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Pause and predict: {step.prediction.prompt}</button>
+          {showPrediction && <div className="hm-predict-answer"><strong>{step.prediction.answer}</strong><p>{step.prediction.explanation}</p></div>}
+        </div>
+      )}
 
       <div className="hm-coach-hints">
         <div className="hm-coach-hints-head">
-          <strong><Lightbulb size={14} /> Hints {hints.length ? `(${Math.min(hintIdx + 1, hints.length)}/${hints.length})` : ''}</strong>
+          <strong><Lightbulb size={14} /> Hints {hints.length ? `(${Math.min(hintIdx, hints.length)}/${hints.length})` : ''}</strong>
           {hintIdx < hints.length && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setHintIdx(i => Math.min(hints.length, i + 1))}>{hintIdx === 0 ? 'Give me a hint' : 'Another hint'}</button>}
         </div>
         {hintIdx > 0 && <ul className="hm-hint-list">{hints.slice(0, hintIdx).map((h, i) => <li key={i}>{h}</li>)}</ul>}
@@ -144,8 +146,8 @@ export default function HmCoach({ lesson, activity, mode, submitted = false, ses
           <div className="hm-coach-grid">
             <div className="hm-coach-card"><span className="eyebrow">Starting point</span><p>{step.starting_point}</p></div>
             <div className="hm-coach-card"><span className="eyebrow">Demonstration</span><p>{step.demonstration.summary}</p></div>
-            <div className="hm-coach-card"><span className="eyebrow">Before</span><p>{step.result.before}</p></div>
-            <div className="hm-coach-card"><span className="eyebrow">After</span><p>{step.result.after}</p></div>
+            {step.result?.before && <div className="hm-coach-card"><span className="eyebrow">Before</span><p>{step.result.before}</p></div>}
+            {step.result?.after && <div className="hm-coach-card"><span className="eyebrow">After</span><p>{step.result.after}</p></div>}
           </div>
           <div className="hm-coach-errors">
             <button type="button" className="hm-predict-toggle" onClick={() => setShowErrors(v => !v)} aria-expanded={showErrors}>{showErrors ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Common mistakes & repairs ({step.error_recovery?.length || 0})</button>

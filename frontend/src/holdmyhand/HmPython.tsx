@@ -3,7 +3,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { python } from '@codemirror/lang-python'
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { RangeSetBuilder } from '@codemirror/state'
-import { CheckCircle2, ChevronLeft, ChevronRight, Code2, CornerUpLeft, Loader2, Play, RotateCcw, Send, Square, Terminal, WifiOff, XCircle } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Code2, CornerUpLeft, Lightbulb, Loader2, Play, RotateCcw, Send, Square, Terminal, WifiOff, XCircle } from 'lucide-react'
 import { post } from '../api'
 import { useTheme } from '../theme'
 import { usePreferences } from '../preferences'
@@ -30,6 +30,8 @@ interface Props {
   onCheck?: (overrideAnswer?: any) => void
   offline?: boolean
   onStepChange?: (stepIdx: number, step?: HmStepExt | null) => void
+  stepIndex?: number
+  onOpenHelp?: (e: React.MouseEvent) => void
 }
 
 interface PyBlock {
@@ -164,7 +166,7 @@ function buildPythonWatchBlocks(lines: string[], steps: HmStepExt[]): PyBlock[] 
 }
 
 export default function HmPython({
-  lesson, activity, mode, value, onChange, state, onAddRunEvidence, onCheck, offline, onStepChange,
+  lesson, activity, mode, value, onChange, state, onAddRunEvidence, onCheck, offline, onStepChange, stepIndex, onOpenHelp,
 }: Props) {
   const { resolved } = useTheme()
   const { prefs } = usePreferences()
@@ -179,7 +181,7 @@ export default function HmPython({
   const blocks = useMemo(() => buildPythonWatchBlocks(workedLines, stepsExt), [workedLines, stepsExt])
 
   const answer = typeof value === 'object' && value ? value : {}
-  const [code, setCode] = useState<string>(() => isWatch ? workedCode : (answer.code || (mode === 'exam' ? starter : answer.code ?? starter)))
+  const [code, setCode] = useState<string>(() => isWatch ? workedCode : (answer.code || starter))
   const typingMin = Number.isFinite(Number(lesson.facts.min_chars)) ? Number(lesson.facts.min_chars) : null
   const [stdin, setStdin] = useState(() => typingMin !== null ? `Ada\nLovelace\n${typingMin}\n${'A'.repeat(typingMin)}\n` : '')
   const [running, setRunning] = useState(false)
@@ -191,7 +193,17 @@ export default function HmPython({
   // Guided coding guide: one active step tells the learner what to write and where to look.
   const [guideIdx, setGuideIdx] = useState(0)
   useEffect(() => { setGuideIdx(0) }, [activity.id, lesson.id, mode])
+  useEffect(() => {
+    if (mode === 'guided' && typeof stepIndex === 'number' && stepsExt.length) {
+      setGuideIdx(Math.max(0, Math.min(stepsExt.length - 1, stepIndex)))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepIndex, mode, activity.id, lesson.id])
   const guideStep = stepsExt[Math.min(guideIdx, Math.max(0, stepsExt.length - 1))] as HmStepExt | undefined
+  useEffect(() => {
+    if (mode === 'guided' && guideStep) onStepChange?.(guideIdx, guideStep)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, guideIdx, guideStep?.id])
   const guideLines = guideStep?.frame?.python_lines
   const guidePage = guideStep?.evidence?.page
   const guideQuote = cleanInlineText(guideStep?.evidence?.quote || '')
@@ -247,7 +259,7 @@ export default function HmPython({
     if (isWatch) { setBlockIdx(0); setPlaying(false); setWatchWhy(false); setManualScrolled(false) }
     else {
       const next = typeof value === 'object' && value ? value.code : ''
-      if (typeof next === 'string') setCode(next)
+      if (typeof next === 'string') setCode(next || starter)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activity.id, lesson.id, mode])
@@ -533,6 +545,7 @@ export default function HmPython({
               {guidePause && <span className={cls('hm-pause-pill', guideStep.pause_for)}>{guidePause}</span>}
             </div>
             <div className="hm-code-guide-nav">
+              {onOpenHelp && <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenHelp}><Lightbulb size={13} /> Hint</button>}
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setGuideIdx(i => Math.max(0, i - 1))} disabled={guideIdx <= 0}><ChevronLeft size={13} /> Back</button>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setGuideIdx(i => Math.min(stepsExt.length - 1, i + 1))} disabled={guideIdx >= stepsExt.length - 1}>Next <ChevronRight size={13} /></button>
             </div>

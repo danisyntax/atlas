@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ChevronLeft, ChevronRight, Code2, Play, Sparkles } from 'lucide-react'
+import { AlertTriangle, ChevronLeft, ChevronRight, Code2, Play, Redo2, Sparkles, Undo2 } from 'lucide-react'
 import { cls } from '../utils'
 import { usePreferences } from '../preferences'
+import { undoRedoAction } from '../platform'
 import { firstDivergence, runTraceScript, simulatePseudocodeTrace, traceFlowchart, type TraceEvent } from './flowTrace'
 import {
   cleanInlineText,
@@ -156,14 +157,63 @@ export default function HmPseudocode({
 
   useEffect(() => { setTraceStep(0) }, [traceInput, options])
 
-  const updateText = (text: string) => onChange({ pseudocode: text })
+  const [undoStack, setUndoStack] = useState<string[]>([])
+  const [redoStack, setRedoStack] = useState<string[]>([])
+  const lastUndoPushRef = useRef(0)
+  useEffect(() => { setUndoStack([]); setRedoStack([]); lastUndoPushRef.current = 0 }, [activity.id, lesson.id])
+  const updateText = (text: string, forceHistory = false) => {
+    if (isWatch || text === learnerText) return
+    const now = Date.now()
+    if (forceHistory || now - lastUndoPushRef.current > 650) {
+      lastUndoPushRef.current = now
+      setUndoStack(prev => [...prev.slice(-99), learnerText])
+      setRedoStack([])
+    }
+    onChange({ pseudocode: text })
+  }
+  const undoPseudo = () => {
+    if (isWatch || !undoStack.length) return
+    const previous = undoStack[undoStack.length - 1]
+    setUndoStack(undoStack.slice(0, -1))
+    setRedoStack(prev => [...prev.slice(-99), learnerText])
+    lastUndoPushRef.current = 0
+    onChange({ pseudocode: previous })
+  }
+  const redoPseudo = () => {
+    if (isWatch || !redoStack.length) return
+    const next = redoStack[redoStack.length - 1]
+    setRedoStack(redoStack.slice(0, -1))
+    setUndoStack(prev => [...prev.slice(-99), learnerText])
+    lastUndoPushRef.current = 0
+    onChange({ pseudocode: next })
+  }
+  useEffect(() => {
+    if (isWatch) return
+    const isTypingTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null
+      if (!el) return false
+      const tag = el.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isTypingTarget(e.target)) return
+      const el = e.target as HTMLElement | null
+      if (el?.closest('[role="dialog"], .hm-surface, .hm-modal')) return
+      const action = undoRedoAction(e)
+      if (!action) return
+      e.preventDefault(); e.stopPropagation()
+      if (action === 'undo') undoPseudo(); else redoPseudo()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [isWatch, undoStack, redoStack, learnerText])
   const insertAtCursor = (snippet: string, selectBack = 0) => {
     if (isWatch) return
     const ta = textareaRef.current
-    if (!ta) { updateText(learnerText + snippet); return }
+    if (!ta) { updateText(learnerText + snippet, true); return }
     const start = ta.selectionStart ?? learnerText.length; const end = ta.selectionEnd ?? learnerText.length
     const next = learnerText.slice(0, start) + snippet + learnerText.slice(end)
-    updateText(next)
+    updateText(next, true)
     const pos = start + snippet.length - selectBack
     window.setTimeout(() => { ta.focus(); ta.setSelectionRange(pos, pos); onCursor() }, 0)
   }
@@ -187,6 +237,12 @@ export default function HmPseudocode({
     }
   }
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const historyAction = undoRedoAction(e)
+    if (historyAction) {
+      e.preventDefault(); e.stopPropagation()
+      if (historyAction === 'undo') undoPseudo(); else redoPseudo()
+      return
+    }
     if (e.key === 'Tab') {
       e.preventDefault()
       const ta = e.currentTarget
@@ -197,10 +253,10 @@ export default function HmPseudocode({
         const segment = learnerText.slice(lineStart, end)
         const changed = segment.replace(/^( {2}|\t)/, '')
         const removed = segment.length - changed.length
-        updateText(learnerText.slice(0, lineStart) + changed + after)
+        updateText(learnerText.slice(0, lineStart) + changed + after, true)
         window.setTimeout(() => { ta.focus(); ta.setSelectionRange(Math.max(lineStart, start - removed), Math.max(lineStart, end - removed)) }, 0)
       } else {
-        updateText(before + '  ' + after)
+        updateText(before + '  ' + after, true)
         window.setTimeout(() => { ta.focus(); ta.setSelectionRange(start + 2, start + 2) }, 0)
       }
     }
@@ -242,6 +298,8 @@ export default function HmPseudocode({
             <strong><Code2 size={14} /> {isWatch ? 'Pseudocode walkthrough' : 'Your pseudocode'}</strong>
             {!isWatch && (
               <div className="hm-pseudo-actions">
+                <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={undoPseudo} disabled={!undoStack.length} title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><Undo2 size={13} /></button>
+                <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={redoPseudo} disabled={!redoStack.length} title="Redo (⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y)" aria-label="Redo"><Redo2 size={13} /></button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => insertAtCursor('INPUT ')}>INPUT</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => insertAtCursor('OUTPUT ')}>OUTPUT</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => insertAtCursor('SET ')}>SET</button>

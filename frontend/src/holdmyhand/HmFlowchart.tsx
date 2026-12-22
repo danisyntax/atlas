@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { cls } from '../utils'
 import { usePreferences } from '../preferences'
+import { undoRedoAction } from '../platform'
 import { traceFlowchart, type TraceEvent } from './flowTrace'
 import {
   cleanInlineText,
@@ -458,6 +459,9 @@ export default function HmFlowchart({
   const [selected, setSelected] = useState<{ type: 'node' | 'edge'; id: string } | null>(null)
   const [tool, setTool] = useState<'select' | 'connect'>('select')
   const [connectFrom, setConnectFrom] = useState<string | null>(null)
+  const [connectFromSide, setConnectFromSide] = useState<string | null>(null)
+  const [linkDrag, setLinkDrag] = useState<{ fromId: string; fromSide: string; x: number; y: number; targetId: string | null; targetSide: string | null } | null>(null)
+  const linkDragRef = useRef<typeof linkDrag>(null); linkDragRef.current = linkDrag
   const [history, setHistory] = useState<FlowGraph[]>([])
   const [future, setFuture] = useState<FlowGraph[]>([])
   const [traceOpen, setTraceOpen] = useState(false)
@@ -613,7 +617,7 @@ export default function HmFlowchart({
   // Reset on lesson/activity switch
   useEffect(() => {
     setWatchIndex(0); setWatchPlaying(false); setWatchWhy(false); setReplayKey(k => k + 1); setSelected(null); setTraceEvents(null); setTraceOpen(false)
-    setHistory([]); setFuture([]); setTool('select'); setConnectFrom(null)
+    setHistory([]); setFuture([]); setTool('select'); setConnectFrom(null); setConnectFromSide(null); linkDragRef.current = null; setLinkDrag(null)
     manualCameraRef.current = false; setUserMovedCamera(false); didInitRef.current = false
   }, [activity.id, lesson.id])
 
@@ -677,25 +681,149 @@ export default function HmFlowchart({
     onChange(wrapGraph(next))
   }
 
+  const connectNodes = (fromId: string, toId: string, fromSide?: string, toSide?: string) => {
+    if (!editable || fromId === toId) return
+    const current = graphRef.current
+    const existing = current.edges.find(e => e.from === fromId && e.to === toId)
+    if (existing) { setSelected({ type: 'edge', id: existing.id }); setConnectFrom(null); setConnectFromSide(null); setTool('select'); return }
+    const existingOut = current.edges.filter(x => x.from === fromId)
+    const fromNode = current.nodes.find(x => x.id === fromId)
+    const label = fromNode?.type === 'decision' ? (existingOut.some(x => /yes/i.test(x.label || '')) ? (existingOut.some(x => /no/i.test(x.label || '')) ? '' : 'No') : 'Yes') : ''
+    const edge: FlowEdge = { id: uid('e'), from: fromId, to: toId, label, ...(fromSide ? { fromSide } : {}), ...(toSide ? { toSide } : {}) }
+    commitGraph({ ...current, edges: [...current.edges, edge] })
+    setSelected({ type: 'edge', id: edge.id }); setConnectFrom(null); setConnectFromSide(null); setTool('select')
+  }
+
+  const nearestPort = (n: FlowNode, wx: number, wy: number): string => {
+    let best = 'top'; let bestD = Infinity
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const pt = sidePoint(n, side)
+      const d = Math.hypot(wx - pt[0], wy - pt[1])
+      if (d < bestD) { bestD = d; best = side }
+    }
+    return best
+  }
+
+  const startPortConnect = (e: React.PointerEvent, n: FlowNode, side: string) => {
+    if (!editable) return
+    e.stopPropagation(); e.preventDefault()
+    const start = sidePoint(n, side)
+    const initial = { fromId: n.id, fromSide: side, x: start[0], y: start[1], targetId: null as string | null, targetSide: null as string | null }
+    linkDragRef.current = initial; setLinkDrag(initial)
+    setSelected({ type: 'node', id: n.id }); onSelectNode?.(n.id)
+    let moved = false
+    const move = (ev: PointerEvent) => {
+      const cur = linkDragRef.current; if (!cur) return
+      const r = wrapRef.current?.getBoundingClientRect(); const cam = camRef.current
+      if (!r) return
+      const wx = (ev.clientX - r.left - cam.x) / cam.k; const wy = (ev.clientY - r.top - cam.y) / cam.k
+      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 4) moved = true
+      const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
+      const targetEl = el?.closest('[data-node-id]') as HTMLElement | null
+      const tid = targetEl?.getAttribute('data-node-id') || null
+      const tn = tid && tid !== cur.fromId ? graphRef.current.nodes.find(x => x.id === tid) : null
+      const ts = tn ? nearestPort(tn, wx, wy) : null
+      const snap = tn && ts ? sidePoint(tn, ts) : null
+      const next = { ...cur, x: snap ? snap[0] : wx, y: snap ? snap[1] : wy, targetId: tn ? tn.id : null, targetSide: ts }
+      linkDragRef.current = next; setLinkDrag(next)
+    }
+    const finish = (ev: PointerEvent, cancelled: boolean) => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onCancel)
+      const cur = linkDragRef.current; linkDragRef.current = null; setLinkDrag(null)
+      if (!cur || cancelled) return
+      const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
+      const targetEl = el?.closest('[data-node-id]') as HTMLElement | null
+      const tid = targetEl?.getAttribute('data-node-id') || cur.targetId
+      if (tid && tid !== cur.fromId) {
+        const tn = graphRef.current.nodes.find(x => x.id === tid)
+        if (tn) {
+          let ts = cur.targetSide
+          if (!ts) {
+            const r = wrapRef.current?.getBoundingClientRect(); const cam = camRef.current
+            const wx = r ? (ev.clientX - r.left - cam.x) / cam.k : 0; const wy = r ? (ev.clientY - r.top - cam.y) / cam.k : 0
+            ts = nearestPort(tn, wx, wy)
+          }
+          connectNodes(cur.fromId, tid, cur.fromSide, ts || 'top')
+        }
+      } else if (!moved) {
+        // A simple click on a port starts click-to-connect mode for touch and keyboard users.
+        setTool('connect'); setConnectFrom(cur.fromId); setConnectFromSide(cur.fromSide)
+      }
+    }
+    const onUp = (ev: PointerEvent) => finish(ev, false)
+    const onCancel = (ev: PointerEvent) => finish(ev, true)
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onCancel)
+  }
+
+  // Undo / redo chords (Cmd+Z, Ctrl+Z, Shift+Z, Ctrl+Y) while working on the chart.
+  useEffect(() => {
+    if (!editable) return
+    const isTypingTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null
+      if (!el) return false
+      const tag = el.tagName
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isTypingTarget(e.target)) return
+      const el = e.target as HTMLElement | null
+      if (el?.closest('[role="dialog"], .hm-surface, .hm-modal')) return
+      const action = undoRedoAction(e)
+      if (action) {
+        e.preventDefault(); e.stopPropagation()
+        if (action === 'undo') undo(); else redo()
+        return
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
+        e.preventDefault(); e.stopPropagation()
+        deleteSelected()
+        return
+      }
+      if (e.key === 'Escape') {
+        if (linkDragRef.current) { linkDragRef.current = null; setLinkDrag(null) }
+        if (connectFrom) { setConnectFrom(null); setConnectFromSide(null) }
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [editable, history, future, graph, selected, connectFrom])
+
   const addShape = (type: string) => {
     if (!editable) return
     const spec = SHAPES.find(s => s.type === type)!
     const { w, h } = sizeRef.current
     const c = camRef.current
     const centreX = (w / 2 - c.x) / c.k; const centreY = (h / 2 - c.y) / c.k
-    const count = graph.nodes.length
-    const col = count % 2; const row = Math.floor(count / 2)
-    const offsetX = count === 0 ? 0 : (col === 0 ? -1 : 1) * 190
-    const offsetY = count === 0 ? 0 : (row % 2 === 0 ? -1 : 1) * Math.ceil(row / 2) * 92
+    const baseX = centreX - spec.w / 2, baseY = centreY - spec.h / 2
+    const existing = graph.nodes
+    const overlaps = (x: number, y: number) => existing.some(n => x < n.x + n.w + 30 && x + spec.w + 30 > n.x && y < n.y + n.h + 30 && y + spec.h + 30 > n.y)
+    const spots: [number, number][] = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [2, 1], [-2, 1], [2, -1], [-2, -1], [1, 2], [-1, 2], [0, -2], [0, 3]]
+    const visLeft = (0 - c.x) / c.k; const visTop = (0 - c.y) / c.k
+    const visRight = (w - c.x) / c.k; const visBottom = (h - c.y) / c.k
+    // On wide canvases the inspector panel floats over the bottom-right corner; keep new shapes clear of it.
+    const inspectorReserve = w >= 760 ? 320 / c.k : 0
+    const fitsView = (x: number, y: number) => x >= visLeft + 16 && y >= visTop + 16 && x + spec.w <= visRight - 16 - inspectorReserve && y + spec.h <= visBottom - 16
+    let spot: { x: number; y: number } | null = null
+    let fallback: { x: number; y: number } | null = null
+    for (const [dx, dy] of spots) {
+      const x = baseX + dx * 310; const y = baseY + dy * 124
+      if (overlaps(x, y)) continue
+      if (!fallback) fallback = { x, y }
+      if (fitsView(x, y)) { spot = { x, y }; break }
+    }
+    const chosen = spot || fallback || { x: baseX, y: baseY }
     const node: FlowNode = {
       id: uid('n'), type,
       label: type === 'start' ? 'START' : type === 'end' ? 'END' : type === 'decision' ? 'New decision?' : type === 'input' ? 'INPUT value' : type === 'output' ? 'OUTPUT result' : 'Process step',
-      x: Math.round((centreX - spec.w / 2 + offsetX) / grid) * grid,
-      y: Math.round((centreY - spec.h / 2 + offsetY) / grid) * grid,
+      x: Math.round(chosen.x / grid) * grid,
+      y: Math.round(chosen.y / grid) * grid,
       w: spec.w, h: spec.h,
     }
-    commitGraph({ ...graph, nodes: [...graph.nodes, node] })
+    const next = { ...graph, nodes: [...graph.nodes, node] }
+    commitGraph(next)
     setSelected({ type: 'node', id: node.id }); onSelectNode?.(node.id); setTool('select')
+    // If the new shape could not fit in the current view, pull the camera back so it stays visible.
+    if (!spot) requestAnimationFrame(() => fitDrawing(next, true))
   }
 
   const insertStarter = () => {
@@ -746,14 +874,9 @@ export default function HmFlowchart({
     if (isWatch) { setSelected({ type: 'node', id: n.id }); onSelectNode?.(n.id); return }
     if (!editable) return
     if (tool === 'connect') {
-      if (!connectFrom) { setConnectFrom(n.id); return }
-      if (connectFrom === n.id) { setConnectFrom(null); return }
-      const existingOut = graph.edges.filter(x => x.from === connectFrom)
-      const fromNode = graph.nodes.find(x => x.id === connectFrom)
-      const label = fromNode?.type === 'decision' ? (existingOut.some(x => /yes/i.test(x.label || '')) ? (existingOut.some(x => /no/i.test(x.label || '')) ? '' : 'No') : 'Yes') : ''
-      const edge: FlowEdge = { id: uid('e'), from: connectFrom, to: n.id, label }
-      commitGraph({ ...graph, edges: [...graph.edges, edge] })
-      setSelected({ type: 'edge', id: edge.id }); setConnectFrom(null); setTool('select')
+      if (!connectFrom) { setConnectFrom(n.id); setConnectFromSide(null); return }
+      if (connectFrom === n.id) { setConnectFrom(null); setConnectFromSide(null); return }
+      connectNodes(connectFrom, n.id, connectFromSide || undefined, undefined)
       return
     }
     setSelected({ type: 'node', id: n.id }); onSelectNode?.(n.id)
@@ -911,17 +1034,17 @@ export default function HmFlowchart({
             {SHAPES.map(s => { const Icon = s.icon; return <button key={s.type} type="button" className="btn btn-secondary btn-sm" onClick={() => addShape(s.type)} title={`Add ${s.label}`}><Icon size={13} /> {s.label}</button> })}
           </div>
           <div className="hm-flow-tools">
-            <button type="button" className={cls('btn btn-sm', tool === 'select' ? 'btn-primary' : 'btn-secondary')} onClick={() => { setTool('select'); setConnectFrom(null) }} title="Select and drag shapes"><Hand size={13} /> Select</button>
-            <button type="button" className={cls('btn btn-sm', tool === 'connect' ? 'btn-primary' : 'btn-secondary')} onClick={() => { setTool('connect'); setSelected(null) }} title="Click a source shape then a target shape"><Link2 size={13} /> Connect</button>
-            <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={undo} disabled={!history.length} title="Undo" aria-label="Undo"><Undo2 size={13} /></button>
-            <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={redo} disabled={!future.length} title="Redo" aria-label="Redo"><Redo2 size={13} /></button>
+            <button type="button" className={cls('btn btn-sm', tool === 'select' ? 'btn-primary' : 'btn-secondary')} onClick={() => { setTool('select'); setConnectFrom(null); setConnectFromSide(null) }} title="Select and drag shapes"><Hand size={13} /> Select</button>
+            <button type="button" className={cls('btn btn-sm', tool === 'connect' ? 'btn-primary' : 'btn-secondary')} onClick={() => { setTool('connect'); setSelected(null); setConnectFromSide(null) }} title="Click a source shape then a target shape, or drag from any of the four dots on a shape"><Link2 size={13} /> Connect</button>
+            <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={undo} disabled={!history.length} title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><Undo2 size={13} /></button>
+            <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={redo} disabled={!future.length} title="Redo (⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y)" aria-label="Redo"><Redo2 size={13} /></button>
             <button type="button" className="btn btn-secondary btn-sm hm-icon-only" onClick={deleteSelected} disabled={!selected} title="Delete selected" aria-label="Delete selected"><Trash2 size={13} /></button>
             {isTypingFlow && <button type="button" className={cls('btn btn-sm', traceOpen ? 'btn-primary' : 'btn-secondary')} onClick={() => setTraceOpen(v => !v)} title="Trace the flowchart with inputs"><Play size={13} /> Trace</button>}
           </div>
         </div>
       )}
       {editable && tool === 'connect' && (
-        <div className="hm-flow-hint"><Link2 size={13} /> {connectFrom ? `Now click the target shape (from “${nodeById.get(connectFrom)?.label || humanizeId(connectFrom)}”).` : 'Click the source shape, then the target shape. Decision branches receive Yes/No labels automatically.'}</div>
+        <div className="hm-flow-hint"><Link2 size={13} /> {connectFrom ? `Now click the target shape (from “${nodeById.get(connectFrom)?.label || humanizeId(connectFrom)}”).` : 'Click the source shape, then the target shape — or drag from any of the four dots around a shape. Decision branches receive Yes/No labels automatically.'}</div>
       )}
 
       {/* Reserved camera control strip above the canvas — never overlaps shapes */}
@@ -977,6 +1100,12 @@ export default function HmFlowchart({
                 </g>
               )
             })}
+            {linkDrag && (() => {
+              const a = nodeById.get(linkDrag.fromId)
+              if (!a) return null
+              const [sx, sy] = sidePoint(a, linkDrag.fromSide)
+              return <line x1={sx} y1={sy} x2={linkDrag.x} y2={linkDrag.y} className="hmf-link-preview" markerEnd="url(#hmf-arrow-active)" />
+            })()}
             {/* nodes */}
             {visibleNodes.map(n => {
               const isSel = selected?.type === 'node' && selected.id === n.id
@@ -986,13 +1115,26 @@ export default function HmFlowchart({
               const { lines, fontSize, lineHeight } = layoutNodeText(n)
               const startY = n.y + n.h / 2 - ((lines.length - 1) * lineHeight) / 2 + fontSize * 0.34
               return (
-                <g key={n.id} className={cls('hmf-node-g', `type-${n.type}`, isSel && 'selected', isHighlight && 'highlight')} onClick={(ev) => onShapeClick(ev, n)} onPointerDown={(ev) => onShapePointerDown(ev, n)}>
+                <g key={n.id} data-node-id={n.id} className={cls('hmf-node-g', `type-${n.type}`, isSel && 'selected', isHighlight && 'highlight')} onClick={(ev) => onShapeClick(ev, n)} onPointerDown={(ev) => onShapePointerDown(ev, n)}>
                   {p ? <path d={p} className="hmf-shape" /> : <rect x={n.x} y={n.y} width={n.w} height={n.h} rx="3" className="hmf-shape" />}
                   {lines.map((ln, i) => (
                     <text key={i} x={n.x + n.w / 2} y={startY + i * lineHeight} textAnchor="middle" className="hmf-node-label" style={{ fontSize, fontWeight: isDecision ? 600 : 500 }}>{ln}</text>
                   ))}
                   {isSel && editable && <rect x={n.x - 4} y={n.y - 4} width={n.w + 8} height={n.h + 8} className="hmf-select-ring" rx="3" />}
                   {connectFrom === n.id && <circle cx={n.x + n.w / 2} cy={n.y - 12} r="7" className="hmf-connect-dot" />}
+                  {editable && (n.type !== 'end' || Boolean(linkDrag) || Boolean(connectFrom)) && ['top', 'right', 'bottom', 'left'].map(side => {
+                    const [px, py] = sidePoint(n, side)
+                    const portR = 6.5 / Math.max(0.35, Math.min(1.25, cam.k))
+                    const isSnap = linkDrag?.targetId === n.id && linkDrag?.targetSide === side
+                    const isSrc = (linkDrag?.fromId === n.id && linkDrag?.fromSide === side) || (connectFrom === n.id && connectFromSide === side)
+                    return (
+                      <g key={side} className={cls('hmf-port', isSnap && 'snap', isSrc && 'active')} onPointerDown={(ev) => startPortConnect(ev, n, side)} onClick={(ev) => ev.stopPropagation()}>
+                        <title>{`Drag from the ${side} dot to connect to another shape`}</title>
+                        <circle cx={px} cy={py} r={portR * 2.5} className="hmf-port-hit" />
+                        <circle cx={px} cy={py} r={isSnap || isSrc ? portR * 1.35 : portR} className="hmf-port-dot" />
+                      </g>
+                    )
+                  })}
                 </g>
               )
             })}

@@ -34,6 +34,7 @@ import HmCoach from '../holdmyhand/HmCoach'
 import HmTimer from '../holdmyhand/HmTimer'
 import HmWorkedSolution from '../holdmyhand/HmWorkedSolution'
 import {
+  cleanInlineText,
   getStepPageLabel,
   PaperCueStrip,
   resolveStepAnnotation,
@@ -114,6 +115,7 @@ export default function HoldMyHand() {
   const initialHasParams = !!(initialSearchRef.current.get('lesson') || initialSearchRef.current.get('mode') || initialSearchRef.current.get('scope') || initialSearchRef.current.get('activity'))
   const initialStage: Stage = initialHasParams ? (initialSearchRef.current.get('stage') === 'review' ? 'review' : 'work') : 'choose'
   const requestedReviewRef = useRef(initialSearchRef.current.get('stage') === 'review')
+  const requestedActivityRef = useRef(initialSearchRef.current.get('activity') || '')
   const initialModeParam = initialSearchRef.current.get('mode')
   const initialMode = initialModeParam === 'watch' || initialModeParam === 'guided' || initialModeParam === 'exam' ? initialModeParam : null
 
@@ -407,6 +409,7 @@ export default function HoldMyHand() {
       const nextActivity = p.get('activity') || ''
       setLessonId(nextLesson)
       if (nextMode) setExplicitMode(nextMode)
+      requestedActivityRef.current = nextActivity
       setScope(nextScope); setFocusedActivityId(nextScope === 'focused' ? nextActivity : ''); setActiveActivityId(nextActivity)
       setStage(p.get('stage') === 'review' ? 'review' : 'work')
       setWorkNonce(n => n + 1)
@@ -473,7 +476,12 @@ export default function HoldMyHand() {
       }
       pendingTimerSetupRef.current = null
       setSession(current); sessionRef.current = current; setSessionLoading(false)
-      const actId = scope === 'focused' ? effectiveFocusedActivity : (current.state?.active_activity && lesson.activities.some(a => a.id === current.state.active_activity) ? current.state.active_activity : activeActivityId || lesson.activities[0].id)
+      const requestedActivity = requestedActivityRef.current
+      const actId = scope === 'focused'
+        ? effectiveFocusedActivity
+        : (requestedActivity && lesson.activities.some(a => a.id === requestedActivity)
+          ? requestedActivity
+          : (current.state?.active_activity && lesson.activities.some(a => a.id === current.state.active_activity) ? current.state.active_activity : activeActivityId || lesson.activities[0].id))
       setActiveActivityId(actId)
       const actObj = lesson.activities.find(a => a.id === actId)
       const savedStepId = current.state?.teaching_steps?.[actId]
@@ -523,8 +531,10 @@ export default function HoldMyHand() {
           await localSaveSession({ ...cur, version: updated.version, server_version: updated.server_version, pending: false })
         }
         return
-      } catch {
-        setServerReachable(false)
+      } catch (e: any) {
+        // A 4xx (for example a session missing after a server reset) is not an outage:
+        // keep the work queued so the next sync can recreate it server-side.
+        if (typeof e?.status !== 'number' || e.status >= 500) setServerReachable(false)
       }
     }
     await enqueueSessionOp({ ...cur, pending: true }, 'save')
@@ -581,6 +591,7 @@ export default function HoldMyHand() {
 
   const selectActivity = (id: string) => {
     if (!lesson) return
+    requestedActivityRef.current = ''
     closeSurface(false)
     const nextAct = lesson.activities.find(a => a.id === id)
     const savedStepId = sessionRef.current?.state?.teaching_steps?.[id]
@@ -597,6 +608,7 @@ export default function HoldMyHand() {
   }
 
   const goChoose = (presetPaper?: string) => {
+    requestedActivityRef.current = ''
     if (sessionRef.current && sessionRef.current.status !== 'submitted') flushSessionSave(sessionRef.current).catch(() => {})
     closeSurface(false)
     setStage('choose'); setSetupStep(1)
@@ -618,6 +630,7 @@ export default function HoldMyHand() {
     setFocusedActivityId(opts.scope === 'focused' ? (opts.activityId || '') : '')
     setActiveActivityId(opts.activityId || '')
     setSession(null); sessionRef.current = null; setInstantEval(null); setSelectedRequirementId(null); setHighlightNodeId(null); setStepIndex(0)
+    requestedActivityRef.current = opts.activityId || ''
     setStage('work'); setPaperView('closed'); setPaperMounted(false)
     pendingTimerSetupRef.current = opts.timer ?? null
     requestedReviewRef.current = false
@@ -719,7 +732,9 @@ export default function HoldMyHand() {
         try {
           const res = await post('/holdmyhand/check', { lesson_id: lesson.id, activity_id: activeActivity.id, answer: checkState.answers?.[activeActivity.id], state: checkState, mode: effectiveMode })
           setInstantEval(res); setStage('review'); return
-        } catch { setServerReachable(false) }
+        } catch (e: any) {
+          if (typeof e?.status !== 'number' || e.status >= 500) setServerReachable(false)
+        }
       }
       const res = evaluateActivityOffline(lesson, activeActivity, checkState, effectiveMode)
       setInstantEval(res); setStage('review')
@@ -751,7 +766,7 @@ export default function HoldMyHand() {
           toast(res.duplicate ? 'Already submitted — original result preserved' : 'Submitted — feedback and comparison unlocked')
           return
         } catch (e: any) {
-          if (e?.status !== 409 && e?.status !== 400) setServerReachable(false)
+          if (typeof e?.status !== 'number' || e.status >= 500) setServerReachable(false)
           else { toast(e?.message || 'Could not submit', 'error'); return }
         }
       }
@@ -922,22 +937,8 @@ export default function HoldMyHand() {
   const offlineChoices = useMemo(() => {
     const lessons = catalog?.lessons || []
     const base = lessons.filter((l: any) => !l.id.includes('-variant-') || l.id.endsWith('-1'))
-    const extra: any[] = []
-    for (const unit of ['unit4', 'unit3']) {
-      for (const seed of [2, 3, 4]) {
-        const id = unit === 'unit4' ? `u4-typing-variant-${seed}` : `u3-smart-town-variant-${seed}`
-        const exists = lessons.some((l: any) => l.id === id)
-        if (!exists && lessons.some((l: any) => l.unit_id === unit)) {
-          extra.push({
-            id, unit_id: unit, source_kind: 'generated', title: unit === 'unit4' ? `Unit 4 · Atlas practice — Typing speed (variant ${seed})` : `Unit 3 · Atlas practice — Smart town (variant ${seed})`,
-            subtitle: `Generated booklet · variant seed ${seed}`, paper_code: unit === 'unit4' ? `ATLAS-U4-T0${seed}` : `ATLAS-U3-T0${seed}`, series: `Generated variant ${seed}`,
-            marks: unit === 'unit4' ? 68 : 66, activity_count: unit === 'unit4' ? 5 : 4, has_mark_scheme: false, has_examiner_report: false, source_available: true,
-            activities: (lessons.find((l: any) => l.unit_id === unit && l.source_kind === 'original')?.activities || []),
-          })
-        }
-      }
-    }
-    return [...base, ...extra].sort((a: any, b: any) => `${a.unit_id}-${a.source_kind === 'original' ? 0 : 1}-${a.id}`.localeCompare(`${b.unit_id}-${b.source_kind === 'original' ? 0 : 1}-${b.id}`))
+    const rank = (l: any) => l.source_kind === 'original' ? 0 : l.practice ? 1 : 2
+    return [...base].sort((a: any, b: any) => `${a.unit_id}-${rank(a)}-${a.family_title || a.title}`.localeCompare(`${b.unit_id}-${rank(b)}-${b.family_title || b.title}`))
   }, [catalog])
   const originalChoices = offlineChoices.filter((l: any) => l.source_kind === 'original')
   const practiceChoices = offlineChoices.filter((l: any) => l.source_kind !== 'original')
@@ -1004,7 +1005,7 @@ export default function HoldMyHand() {
                       </button>
                       {children.length > 0 && (
                         <details className="hm-practice-disclosure hm-practice-nested">
-                          <summary><span>{children.length} practice variant{children.length === 1 ? '' : 's'}</span><small>Same skills, new scenario</small><ChevronDown size={14} /></summary>
+                          <summary><span>{children.length} Atlas practice paper{children.length === 1 ? '' : 's'}</span><small>New scenarios · not official</small><ChevronDown size={14} /></summary>
                           <div className="hm-paper-choices hm-practice-choices" role="radiogroup" aria-label={`Practice variants for ${l.title}`}>
                             {children.map((v: any) => {
                               const vActive = setupPaper === v.id
@@ -1012,7 +1013,7 @@ export default function HoldMyHand() {
                                 <button key={v.id} type="button" role="radio" aria-checked={vActive} className={cls('hm-paper-choice compact', vActive && 'selected')} onClick={() => setSetupPaper(v.id)}>
                                   <span className="hm-choice-radio" aria-hidden="true">{vActive && <Check size={13} />}</span>
                                   <span className="hm-choice-body">
-                                    <span className="hm-choice-kicker">Practice variant · not official</span>
+                                    <span className="hm-choice-kicker">{v.practice ? `Atlas practice · ${v.family_title || 'new scenario'}` : v.unit_id === 'unit4' ? 'Typing-speed variant · same scenario, new limits' : 'Smart-town variant · same scenario, new dates'}</span>
                                     <strong>{v.title}</strong>
                                     <span className="hm-choice-meta">{v.marks} marks · {v.activity_count || v.activities?.length} activities</span>
                                   </span>
@@ -1211,21 +1212,30 @@ export default function HoldMyHand() {
                 <div className="hm-work-scroll">
                   <div className="hm-instruction">
                     <div className="hm-instruction-text">
-                      <div className="hm-instruction-title-row">
-                        <p className="hm-instruction-req">{activeActivity.requirement}</p>
-                        <span className="hm-instruction-meta">{activeActivity.marks} marks · {activeActivity.advised_minutes} min</span>
-                      </div>
-                      {!examLocked && (stepCuePageLabel || stepCueAnn?.quote || activeStep?.evidence?.quote) && (
-                        <PaperCueStrip
-                          pageLabel={stepCuePageLabel}
-                          quote={stepCueAnn?.quote || activeStep?.evidence?.quote}
-                          label={stepCueAnn?.label}
-                          onOpenPaper={() => {
-                            if (stepCueAnn?.id) setSelectedRequirementId(stepCueAnn.id)
-                            setPaperMounted(true)
-                            setPaperView(typeof window !== 'undefined' && window.innerWidth < 1024 ? 'full' : 'split')
-                          }}
-                        />
+                      {effectiveMode === 'exam' ? (
+                        <div className="hm-instruction-title-row">
+                          <p className="hm-instruction-req">{activeActivity.requirement}</p>
+                          <span className="hm-instruction-meta">{activeActivity.marks} marks · {activeActivity.advised_minutes} min</span>
+                        </div>
+                      ) : (
+                        <>
+                          <details className="hm-task-details">
+                            <summary>What this paper asks · {activeActivity.short_title} · {activeActivity.marks} marks · {activeActivity.advised_minutes} min</summary>
+                            <p>{activeActivity.requirement}</p>
+                          </details>
+                          {!examLocked && (stepCuePageLabel || stepCueAnn?.quote || activeStep?.evidence?.quote) && (
+                            <PaperCueStrip
+                              pageLabel={stepCuePageLabel}
+                              quote={stepCueAnn?.quote || activeStep?.evidence?.quote}
+                              label={stepCueAnn?.label}
+                              onOpenPaper={() => {
+                                if (stepCueAnn?.id) setSelectedRequirementId(stepCueAnn.id)
+                                setPaperMounted(true)
+                                setPaperView(typeof window !== 'undefined' && window.innerWidth < 1024 ? 'full' : 'split')
+                              }}
+                            />
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -1244,6 +1254,67 @@ export default function HoldMyHand() {
                   ) : (
                     <>
                       <HmTimer timer={session?.timer || { enabled: false }} status={session?.status || 'in_progress'} mode={effectiveMode} onSubmit={() => openSurface('confirm')} onUpdateTimer={applyTimer} />
+                      {effectiveMode === 'guided' && activeActivity.tool !== 'python' && activeStep && (activeActivity.steps || []).length > 0 && (() => {
+                        const steps = activeActivity.steps as HmStepExt[]
+                        const total = steps.length
+                        const idx = Math.max(0, Math.min(total - 1, stepIndex))
+                        const step = steps[idx]
+                        const frame: any = step.frame || {}
+                        const pauseLabel = step.pause_for === 'prediction' ? 'Predict before revealing' : step.pause_for === 'input' ? 'Check input' : step.pause_for === 'retry' ? 'Retry loop' : step.pause_for === 'output' ? 'Check output' : ''
+                        const workedPseudoCount = (activeActivity.worked?.pseudocode || []).length
+                        const learnerFlow: any = (currentAnswer as any)?.flowchart || currentAnswer
+                        const learnerShapes = Array.isArray(learnerFlow?.nodes) ? learnerFlow.nodes.length : 0
+                        const learnerArrows = Array.isArray(learnerFlow?.edges) ? learnerFlow.edges.length : 0
+                        const wShapes = (frame.node_ids || []).length
+                        const wArrows = (frame.edge_ids || []).length
+                        const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+                        const lookChip = activeActivity.tool === 'flowchart'
+                          ? `Your chart: ${plural(learnerShapes, 'shape')}, ${plural(learnerArrows, 'arrow')}. Worked chart at this step: ${plural(wShapes, 'shape')}, ${plural(wArrows, 'arrow')}. Add shapes from the palette, then drag from any of the 4 dots on a shape to draw an arrow.`
+                          : activeActivity.tool === 'pseudocode' && frame.pseudocode_lines
+                            ? `Look at worked pseudocode lines ${frame.pseudocode_lines[0]}–${frame.pseudocode_lines[1]} of ${workedPseudoCount} (open Paper or Help → Worked if you need to compare).`
+                            : activeActivity.tool === 'testplan'
+                              ? `Plan ${frame.tool_state?.rows_visible ?? 0} row(s) first; keep Expected Result separate from Actual Result.`
+                              : activeActivity.tool === 'gantt' && frame.tool_state?.stage
+                                ? `Gantt stage: ${String(frame.tool_state.stage).replace(/_/g, ' ')}. Use the ribbon and sheet, then check the forecast bar.`
+                                : frame.tool_state?.section
+                                  ? `Section: ${String(frame.tool_state.section).replace(/_/g, ' ')}. Write one clear paragraph at a time.`
+                                  : ''
+                        const goStep = (next: number) => {
+                          const clamped = Math.max(0, Math.min(total - 1, next))
+                          handleToolStepChange(clamped, steps[clamped])
+                        }
+                        return (
+                          <section className="hm-code-guide hm-guided-guide" aria-label="Guided step">
+                            <div className="hm-code-guide-top">
+                              <div className="hm-code-guide-title-row">
+                                <span className="hm-code-guide-eyebrow">Guided step</span>
+                                <strong className="hm-code-guide-title">{step.title}</strong>
+                                <span className="hm-code-guide-count">Step {idx + 1} of {total}</span>
+                                {pauseLabel && <span className={cls('hm-pause-pill', step.pause_for)}>{pauseLabel}</span>}
+                              </div>
+                              <div className="hm-code-guide-nav">
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={(e) => { setHelpTab('why'); openSurface('help', e) }}><Lightbulb size={13} /> Hint</button>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => goStep(idx - 1)} disabled={idx <= 0}><ChevronLeft size={13} /> Back</button>
+                                <button type="button" className="btn btn-primary btn-sm" onClick={() => goStep(idx + 1)} disabled={idx >= total - 1}>Next <ChevronRight size={13} /></button>
+                              </div>
+                            </div>
+                            <p className="hm-code-guide-goal">{cleanInlineText(step.goal)}</p>
+                            {lookChip && <div className="hm-code-guide-where"><span className="hm-guide-chip"><strong>Where to look:</strong> {lookChip}</span></div>}
+                            {(step.why || step.prediction?.prompt) && (
+                              <details className="hm-code-guide-ref">
+                                <summary>Why this step?</summary>
+                                {step.why && <p className="hm-code-guide-why">{cleanInlineText(step.why)}</p>}
+                                {step.prediction?.prompt && (
+                                  <details className="hm-predict">
+                                    <summary>Predict first: {cleanInlineText(step.prediction.prompt)}</summary>
+                                    <p><strong>{cleanInlineText(step.prediction.answer)}</strong> — {cleanInlineText(step.prediction.explanation)}</p>
+                                  </details>
+                                )}
+                              </details>
+                            )}
+                          </section>
+                        )
+                      })()}
                       <div className="hm-tool-area">
                         {sessionLoading || !showTool ? (
                           <div className="hm-tool-loading"><Loader2 className="spin" size={20} /><span>Opening your {effectiveMode} session…</span></div>
@@ -1259,7 +1330,7 @@ export default function HoldMyHand() {
                               <HmTestPlan lesson={lesson} activity={activeActivity} mode={effectiveMode} value={currentAnswer} onChange={(v) => setAnswer(activeActivity.id, v)} runEvidence={state.run_evidence || []} onCheck={effectiveMode === 'guided' ? () => runCheck() : undefined} />
                             )}
                             {activeActivity.tool === 'python' && (
-                              <HmPython lesson={lesson} activity={activeActivity} mode={effectiveMode} value={currentAnswer} onChange={(v) => setAnswer(activeActivity.id, v)} state={state} onAddRunEvidence={addRunEvidence} onCheck={(override) => runCheck(override)} offline={offlineActive} onStepChange={handleToolStepChange} />
+                              <HmPython lesson={lesson} activity={activeActivity} mode={effectiveMode} value={currentAnswer} onChange={(v) => setAnswer(activeActivity.id, v)} state={state} onAddRunEvidence={addRunEvidence} onCheck={(override) => runCheck(override)} offline={offlineActive} onStepChange={handleToolStepChange} stepIndex={stepIndex} onOpenHelp={(e) => { setHelpTab('why'); openSurface('help', e) }} />
                             )}
                             {activeActivity.tool === 'evaluation' && (
                               <HmEvaluation lesson={lesson} activity={activeActivity} mode={effectiveMode} value={currentAnswer} onChange={(v) => setAnswer(activeActivity.id, v)} onCheck={effectiveMode === 'guided' ? () => runCheck() : undefined} />

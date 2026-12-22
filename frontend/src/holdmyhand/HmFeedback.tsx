@@ -96,7 +96,9 @@ export default function HmFeedback({ lesson, activity, mode, submitted, evaluati
   const activeEval = evaluation || (submissionResult ? submissionResult.activities.find(a => a.activity_id === activity.id) || submissionResult.activities[0] : null)
   const estimate = activeEval?.estimate || (submissionResult && submissionResult.scope === 'focused' ? submissionResult.overall_estimate : null)
   const mastery = submissionResult?.mastery
-  const answers = (submissionResult as any)?.state?.answers || {}
+  const savedAnswers = (submissionResult as any)?.state?.answers || {}
+  // Online submit responses do not echo the full state; fall back to the loaded session's answer.
+  const submittedAnswer = savedAnswers[activity.id] ?? currentAnswer
   const checks = activeEval?.checks || []
   const firstIssue = activeEval?.first_error || checks.find(c => c.status === 'missing') || checks.find(c => c.status === 'partial')
   const passedCount = checks.filter(c => c.status === 'pass').length
@@ -175,7 +177,7 @@ export default function HmFeedback({ lesson, activity, mode, submitted, evaluati
         {!submitted && mode === 'guided' && <p className="hm-review-note">The reviewed answer is a learning aid. Copying it into your draft is recorded as assisted; mastery needs a fresh independent scenario.</p>}
         {onOpenWorked && <div className="hm-review-section-action"><button type="button" className="btn btn-secondary btn-sm" onClick={onOpenWorked}><BookOpen size={14} /> Open full worked solution</button></div>}
         <div className="hm-compare-grid">
-          <div><h4>Your answer</h4><SummaryOfAnswer tool={activity.tool} answer={submitted ? answers[activity.id] : currentAnswer} /></div>
+          <div><h4>Your answer</h4><SummaryOfAnswer tool={activity.tool} answer={submitted ? submittedAnswer : currentAnswer} /></div>
           <div><h4>Reviewed worked answer</h4><WorkedSummary activity={activity} /></div>
         </div>
         {submissionResult && submissionResult.scope === 'full' && (
