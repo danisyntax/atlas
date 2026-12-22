@@ -16,7 +16,7 @@ Atlas turns your notes, mocks, examiner reports and lessons into a focused revis
 
 ## Quick start
 
-**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.1.0](https://github.com/danisyntax/atlas/releases/tag/v1.1.0) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.1.0/atlas-v1.1.0-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.1.0/SHA256SUMS.txt)). Both [`main`](https://github.com/danisyntax/atlas/tree/main) and [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch) include all v1.1.0 updates.
+**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.2.0](https://github.com/danisyntax/atlas/releases/tag/v1.2.0) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.2.0/atlas-v1.2.0-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.2.0/SHA256SUMS.txt)). The release is published from [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch); [`main`](https://github.com/danisyntax/atlas/tree/main) remains at v1.1.0.
 
 > **Security note:** Atlas is single-user and local-first with **no login or authentication**. Bind to `127.0.0.1` (the default) and never expose port `8000` directly to the public internet. Nothing leaves your computer except when you switch on AI or web features with your own credentials.
 
@@ -55,6 +55,18 @@ uv run --no-project --python 3.12 scripts/start.py --preview
 
 ---
 
+## What's new in v1.2.0
+
+- **HoldMyHand standalone learning app (`/holdmyhand`):** a calm full-page Choose/Resume → Work → Review flow with a compact app bar, opt-in Paper split/full reading, popup dismissal rules and true Exam gating until manual submission. Watch plays explicit teaching frames; Guided coding shows a **Where to look while coding** panel (active step, worked lines and paper quote, with optional worked lines); Review leads with the most useful improvement first.
+- **Flowchart workspace:** generous node spacing, straight arrows that only turn when needed, clean orthogonal lanes for retries and loop-backs, branch-and-destination framing in Watch, pan/zoom/Fit/Centre and accurate dragging after zoom.
+- **Teaching engine and content:** January 2026 Unit 4 typing lesson rebuilt as 22 flowchart / 15 pseudocode / 11 Python steps with requirement-linked paper highlights measured from the PDFs; five complete Unit 4 practice families (**Parcel collection**, **Cinema bookings**, **Hotel reservations**, **Car rental**, **Sports competition**) and four Unit 3 practice projects (**School network upgrade**, **Cinema booking platform**, **Hospital appointments system**, **Retail stock-management rollout**) with reviewed Python programs, deterministic tests, test plans, evaluations and trace scripts.
+- **Interactive Python and honest evidence:** bounded interactive runs keep the program alive for real prompts and learner input; deterministic batch tests, reviewed demonstrations and genuine interactive runs are labelled separately. Rubric grading covers non-typing families and a prefilled batch cannot count as typing-speed evidence.
+- **Unit 3 Gantt Studio:** full-width Microsoft Project-style ribbon, sheet and timeline together on desktop, working calendar, dependencies, resources and rates, critical path, budget guard with previewable constraint-preserving reassignments and Undo, XML/MPP import, reports and separate Gantt/resource/cost PDF exports. The smart-town £90,000 baseline is shown honestly as infeasible with a £10,747.43 shortfall after the best staff-only reassignment.
+- **Settings centre:** searchable 10-section settings (profile, exam schedule, exam practice, HoldMyHand, paper & annotations, Gantt & editors, appearance & accessibility, AI & privacy, offline & sync, library/storage/exports) with weekly targets beyond 60 minutes, optional reminder-only timer and section resets.
+- **Revision Guide Tutor & Library:** active Revision Guide teaching skill, BTEC acronym expansion, smarter local retrieval and web fallback, Finder-style Library with Exam papers section and 1:1 Pearson-style paper rendering.
+- **Offline and sync:** service worker app shell including the PDF.js worker and Pyodide, IndexedDB lesson packs and annotations, offline Python, queued sync with conflict resolution and safe defaults for older downloaded packs.
+- **Fixes in this release:** arrow routing and cramped flowchart layouts; guided coding now tells learners where to look; test-plan limits and pseudocode demo traces no longer show typing-only values for non-typing scenarios; Python batch placeholder works for every family; popups close on outside click/Escape with focus restore; translucent highlights stay aligned through zoom/rotation; Exam mode blocks coaching, teacher highlights, worked traces and revision exports until manual submission.
+
 ## First-run setup assistant
 
 A centred, rounded macOS-style window over an illustrated alpine backdrop, with a small progress bar, animated horizontal step transitions, keyboard focus management and reduced-motion support. All four steps are verified in light/dark and at desktop, tablet, phone and 320 px widths.
@@ -74,7 +86,7 @@ Opening the assistant from **Settings → Open setup** keeps existing data: prof
 
 Atlas has two explicit modes, switched from the **top-bar pill** or the provider form:
 
-- **Offline** — no AI calls and no web requests at all. Tutor becomes a local source summariser, library sorting uses smart rules, review analysis explains that it is switched off, and every lab, PDF viewer, review card, generator and progress tracker still works. Study progress is stored identically in both modes.
+- **Offline** — no AI calls and no web requests. Tutor uses saved lesson cards, practice questions and local excerpts. Library sorting uses local rules. Labs, PDF viewing, review cards, generators and progress tracking still work.
 - **Online** — uses the configured provider and key for AI Tutor answers, optional AI file sorting, script analysis and review feedback, plus optional web fallback in Tutor (DuckDuckGo → Bing → Wikipedia, or explicit URLs). Online without a key (Offline-keyless providers aside) still summarises local sources and allows web fallback when `ATLAS_WEB_ENABLED=1`.
 
 ### Supported providers
@@ -104,6 +116,16 @@ Model catalogs change; the starter lists are editable starting points, not avail
 - Upstream error bodies are never returned to the browser (some providers echo credentials in error details); Atlas reports the HTTP status with a short hint instead. Redirects are not followed on AI requests.
 - **Save and test** saves the selected provider and sends a short test prompt. The result appears in the same form. Your unsaved name, study limit and exam schedule stay in place.
 - AI providers receive the prompts and the document excerpts that Atlas includes for the chosen feature (Tutor sources, uncertain setup files when opted in, uploaded paper text for review analysis).
+
+### Study boundaries
+
+Atlas supports BTEC Level 3 Computing. Ask the Tutor to explain a concept, mark a practice attempt, review your own code or show a short example. Generated examples are limited to **eight nonblank lines of code or pseudocode per reply**. You can paste longer code for feedback.
+
+Requests for completed assignments or programs, live assessment answers, fabricated evidence, adult content and unrelated topics receive one sentence.
+
+> It goes against Atlas' anti-cheating confidence law.
+
+The [shared study policy](backend/app/study_policy.py) applies to the Tutor, review analysis, file sorting and every provider, including Custom JSON. Atlas checks requests locally, sends the rules with model prompts and checks results before displaying or saving them. Blocked Tutor turns stay out of later model prompts and produce no source or web fallback. File sorting skips unsafe suggestions. The checks combine English language patterns with model instructions and can miss unusual wording or flag a legitimate question.
 
 ### Custom API JSON format
 
@@ -390,13 +412,13 @@ Only Units 3 and 4 are modelled, starting blank on a fresh installation.
 
 ## Tutor
 
-- Powered by the **Atlas Revision Guide teaching skill** (`backend/app/skills/revision-guide/SKILL.md`): synthesises uploaded PDFs, textbooks, lessons and examiner insights internally and teaches directly — no defeatist *"Quick check first"* or file-inventory openers. Includes worked mini-examples, step-by-step write-up guides and one-question-at-a-time mastery checks.
-- **Retrieval & follow-ups:** searches confirmed library chunks, universal **Inbox** textbooks, lesson cards and examiner insights; sources are numbered `[S1]…` and shown as clickable chips (with a **General** badge on Inbox books). Short follow-ups (*"Break it down"*, *"What do I write up?"*) inherit the previous turn’s topic and unit so retrieval stays on target. Common BTEC acronyms (`PID`, `DFD`, `ERD`, `UAT`, `WBS`, `CPA`, `SDLC`, `BCS`, `KPI`, `SLA`, `MPP`) are expanded automatically for cleaner search results.
+- The [Atlas Revision Guide](backend/app/skills/revision-guide/SKILL.md) tells the selected model to teach directly from uploaded PDFs, textbooks, lessons and examiner reports. Expect a concrete next step, a short practice example and one question at a time.
+- Short follow-ups such as *“What do I write up?”* carry the topic and unit forward. Atlas expands common acronyms such as PID and OOP during search. Open **Sources** under the answer to see the specific references it cites.
 - **Smart web fallback:** when **Web** is on, Atlas is in Online mode, and local sources are missing/weak (or you include an explicit URL / ask to search online), Atlas searches the web (DuckDuckGo HTML → Bing HTML → Wikipedia API fallback with BTEC acronym expansion; explicit URLs fetched directly, with Jina Reader fallback) and adds readable `[W1]…` title chips. Strong local matches skip unnecessary web calls.
 - **Token budget scaling:** scales output token limits (`2200` default/low, `4096` high, `6144` max) so reasoning models do not truncate the visible teaching reply.
 - In **Offline** mode it uses only your units and built-in lessons, tells you so, and makes no AI or web requests at all.
-- With a configured provider, the model receives the retrieved sources + recent chat and answers concisely with inline citations. If the provider errors, Tutor falls back to a source summary and shows the error badge — it never crashes the chat.
-- Without a key, Tutor returns a clearly labelled local source summary plus web results (if online).
+- With a configured provider, the model receives relevant excerpts and recent chat. If the reply starts with a file inventory, Atlas asks once for a teaching answer. Provider failures and repeated inventories trigger the local revision guide.
+- The local guide uses relevant lesson steps, examiner tips and a practice check where available. Answer with a letter to get feedback. With no matching lesson it can show a short extract or ask for the relevant part of your brief.
 - Tutor answers render GitHub-flavoured Markdown (via `remark-gfm`): compact tables render as real tables inside a horizontally scrollable, keyboard-focusable wrapper on phones, alongside task lists, strikethrough and autolinks.
 - Responses are tuned for ADHD-friendly revision: short paragraphs, bullets, bold key terms, UK English and £; no audio.
 
@@ -458,6 +480,7 @@ atlas/
       python_runner.py    cross-platform sandboxed Python execution + scenario grading
       ai.py               AI runtime (DB settings/.env), Revision Guide skill loader, follow-up retrieval,
                           BTEC acronym expansion, smart web fallback, key scoping, provider requests
+      study_policy.py     Shared BTEC Level 3 Computing study boundaries and response checks
       skills/
         revision-guide/
           SKILL.md        Atlas Revision Guide active teaching skill loaded by Tutor

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  BookOpen, ClipboardCheck, Code2, Command, FileQuestion, FileSearch, FlaskConical, GraduationCap, HandHeart, LayoutDashboard, Library,
+  BookOpen, ClipboardCheck, Code2, Command, FileQuestion, FileSearch, FlaskConical, GanttChartSquare, GraduationCap, HandHeart, LayoutDashboard, Library,
   Layers, Menu, MessageCircle, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sparkles, Sun, TrendingUp, Upload, Wifi, WifiOff,
   Wrench, ClipboardList, X, Zap, ArrowRight,
 } from 'lucide-react'
@@ -21,13 +21,14 @@ const UNIT_NAV_PATHS = new Set(['/', '/learn', '/practice', '/review', '/grades'
 
 const SHARED_NAV = [
   { to: '/holdmyhand', label: 'HoldMyHand', icon: HandHeart },
+  { to: '/gantt', label: 'Gantt Studio', icon: GanttChartSquare },
   { to: '/library', label: 'Library', icon: Library, badgeKey: 'pending' },
   { to: '/tutor', label: 'Tutor', icon: Sparkles },
 ]
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Overview', '/library': 'Library', '/learn': 'Learn', '/practice': 'Practice',
-  '/review': 'Post-exam review', '/tutor': 'Tutor', '/holdmyhand': 'HoldMyHand', '/grades': 'Grades', '/settings': 'Settings',
+  '/review': 'Post-exam review', '/tutor': 'Tutor', '/holdmyhand': 'HoldMyHand', '/gantt': 'Gantt Studio', '/grades': 'Grades', '/settings': 'Settings',
 }
 
 interface CmdItem { label: string; sub?: string; to: string; unit?: ActiveUnit; icon: React.ComponentType<{ className?: string }>; keywords?: string }
@@ -37,6 +38,7 @@ const CMDS: CmdItem[] = [
   { label: 'Switch to Unit 4 workspace', sub: 'Software Design & Development (31771H)', to: '/', unit: 'unit4', icon: Code2, keywords: 'unit 4 u4 tab switch software design' },
   { label: 'Overview', sub: 'Active unit plan, score and countdown', to: '/', icon: LayoutDashboard, keywords: 'home today dashboard' },
   { label: 'HoldMyHand', sub: 'Guided walkthrough of the Unit 4 & Unit 3 exams', to: '/holdmyhand', icon: HandHeart, keywords: 'tutorial walkthrough guide exam pid code hold my hand' },
+  { label: 'Gantt Studio', sub: 'Microsoft Project-style scheduling, resources & costs', to: '/gantt', icon: GanttChartSquare, keywords: 'gantt project scheduling resources cost budget mpp xml timeline' },
   { label: 'Library', sub: 'Files, ZIPs and universal textbooks', to: '/library', icon: Library, keywords: 'upload files sources' },
   { label: 'Learn · Unit 4', sub: 'Unit 4 modules and examiner insights', to: '/learn?unit=unit4', unit: 'unit4', icon: GraduationCap, keywords: 'lessons revision unit 4' },
   { label: 'Learn · Unit 3', sub: 'Unit 3 modules and examiner insights', to: '/learn?unit=unit3', unit: 'unit3', icon: GraduationCap, keywords: 'lessons revision unit 3' },

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from .db import get_content, get_setting, now_iso, today_local
+from .preferences import daily_target_for_date
 from .seed_content import U4_COMPONENTS, UNITS
 
 U3_PARTS = [
@@ -167,8 +168,9 @@ def build_plan(conn: sqlite3.Connection, now: datetime | None = None) -> dict[st
     today = now.strftime("%Y-%m-%d")
     phase, phase_label = _phase(conn, now)
     paused = _paused(conn, today)
-    daily_cap = int(get_setting(conn, "daily_minutes", 60) or 60)
-    daily_cap = max(15, min(60, daily_cap))
+    target = daily_target_for_date(conn, today)
+    daily_cap = int(target["minutes"])
+    rest_day = bool(target["rest_day"])
     day_index = (now.date() - date(2026, 12, 19)).days
     day_index = max(0, day_index)
     tasks: list[dict[str, Any]] = []
@@ -179,7 +181,7 @@ def build_plan(conn: sqlite3.Connection, now: datetime | None = None) -> dict[st
             "minutes": minutes, "route": route, "detail": detail, "kind": kind,
         })
 
-    if paused:
+    if paused or rest_day:
         tasks = []
     elif phase == "pre":
         u4_lesson = U4_LESSON_ROTATION[day_index % len(U4_LESSON_ROTATION)]
@@ -209,7 +211,40 @@ def build_plan(conn: sqlite3.Connection, now: datetime | None = None) -> dict[st
     else:
         add("review", "Review your completed Units 3 & 4 work", "unit4", 10, "/grades", "Look back at what you achieved.", "learn", "post")
 
-    # Enforce daily cap (round down from highest-minute tasks if needed)
+    # Extend with relevant work when the learner's target is above the standard 60-minute plan.
+    # Never pad with duplicate tasks; stop at the target.
+    if not paused and not rest_day and daily_cap > 60 and daily_cap > sum(t["minutes"] for t in tasks):
+        extras: list[tuple[str, str, str, int, str, str, str, str]] = []
+        if phase == "pre":
+            u4_extra = U4_PRACTICE_ROTATION[(day_index + 2) % len(U4_PRACTICE_ROTATION)]
+            u3_extra = U3_PRACTICE_ROTATION[(day_index + 2) % len(U3_PRACTICE_ROTATION)]
+            extras = [
+                ("u4-extra", f"Extra practice: {u4_extra['title']}", "unit4", 20, u4_extra["route"], u4_extra["detail"], "practice", f"extra-{u4_extra['route']}"),
+                ("u3-extra", u3_extra["title"], "unit3", 15, u3_extra["route"], u3_extra["detail"], "practice", f"extra-{u3_extra['route']}"),
+                ("recall-extra", "Extra active recall: 10 flashcards", "unit4", 10, "/practice?tab=flashcards&unit=unit4", "Short recall only — no duplicate tasks.", "recall", f"extra-cards-{day_index}"),
+            ]
+        elif phase == "u4_exam":
+            extras = [
+                ("u4-extra", "Extra exam drill: Unit 4 traps", "unit4", 15, "/practice?tab=traps&unit=unit4", "Rehearse examiner traps, then stop.", "practice", "extra-u4-traps"),
+                ("u4-extra2", "Extra recall: Unit 4 flashcards", "unit4", 10, "/practice?tab=flashcards&unit=unit4", "Only if you still have time and energy.", "recall", "extra-u4-cards"),
+            ]
+        elif phase in ("u3_focus", "u3_exam"):
+            extras = [
+                ("u3-extra", "Extra practice: Unit 3 traps", "unit3", 15, "/practice?tab=traps&unit=unit3", "Rehearse examiner traps, then stop.", "practice", "extra-u3-traps"),
+                ("u3-extra2", "Extra recall: Unit 3 flashcards", "unit3", 10, "/practice?tab=flashcards&unit=unit3", "Only if you still have time and energy.", "recall", "extra-u3-cards"),
+            ]
+        existing_keys = {t["key"] for t in tasks}
+        for slot, title, unit_id, minutes, route, detail, kind, ref in extras:
+            key = f"{slot}:{ref}"
+            if key in existing_keys:
+                continue
+            remaining = daily_cap - sum(t["minutes"] for t in tasks)
+            if remaining < 5:
+                break
+            add(slot, title, unit_id, min(minutes, remaining), route, detail, kind, ref)
+            existing_keys.add(key)
+
+    # Enforce the learner's daily target (round down from highest-minute tasks if needed).
     while tasks and sum(t["minutes"] for t in tasks) > daily_cap:
         if len(tasks) == 1:
             tasks[0]["minutes"] = daily_cap
@@ -229,7 +264,12 @@ def build_plan(conn: sqlite3.Connection, now: datetime | None = None) -> dict[st
         "phase": phase,
         "phase_label": phase_label,
         "paused": paused,
+        "rest_day": rest_day,
+        "rest_day_reason": "Rest day — no tasks scheduled. Change it in Settings → Study plan." if rest_day else "",
         "daily_cap": daily_cap,
+        "target_source": target["source"],
+        "weekday": target["weekday"],
+        "weekly_targets": target["schedule"],
         "tasks": tasks,
         "total_minutes": total_minutes,
         "done_minutes": done_minutes,
