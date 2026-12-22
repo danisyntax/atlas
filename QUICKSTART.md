@@ -12,7 +12,7 @@ Atlas is a local-first revision hub for **Pearson BTEC Level 3 National in Compu
 **You need:** Python 3.12 with [uv](https://docs.astral.sh/uv/), plus Node.js 20+ and npm (used to build the interface).
 
 1. Download the [source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.2.1/atlas-v1.2.1-source.zip) and extract it.
-2. Open a terminal in the extracted `atlas` folder and run the launcher:
+2. Open a terminal in the extracted `atlas` folder and run the launcher. On first start the Library is preloaded with the bundled sources (student book, Unit 3 Revision Guide, Unit 4 past papers, mark schemes and examiner reports) so setup has something to start from; set `ATLAS_PRELOAD_SEED=0` if you want an empty Library.
 
 ```bash
 # macOS / Linux

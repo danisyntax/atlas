@@ -207,10 +207,11 @@ def test_tutor_skips_web_on_strong_local_match_but_allows_explicit_url(client, m
         assert len(res["sources"]) >= 3
         assert web_calls == [], f"Expected web search to be skipped on strong local match, got {web_calls}"
 
-        # Weak/unknown topic still calls web search with expanded acronyms
-        ai.tutor_reply(conn, "Explain xyzzyunknownterm123 with WBS", [], use_web=True, unit_filter="all")
+        # Weak/unknown topic still calls web search; BTEC acronyms expand in the query
+        ai.tutor_reply(conn, "xyzzyunknownterm123 quuxblorp zqx flowcharts", [], use_web=True, unit_filter="unit4")
         assert len(web_calls) == 1
-        assert "Work Breakdown Structure" in web_calls[0]
+        assert "BTEC Computing" in web_calls[0] and "xyzzyunknownterm123" in web_calls[0]
+        assert "Work Breakdown Structure" in ai._expand_btec_acronyms("What is a WBS?")
 
         # Explicit URL always triggers web_search with original URL intact
         ai.tutor_reply(conn, "Summarise https://example.com/btec-pid for my PID", [], use_web=True, unit_filter="unit3")

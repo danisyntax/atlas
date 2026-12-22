@@ -366,7 +366,7 @@ Sidebar → **Post-exam review** (`/review`) is a calm, question-first workflow 
 
 ### Existing profiles and the sample dataset
 
-Older profiles created with the original personal dataset keep their seeded reviews, marks, submissions and library untouched. Fresh installations start with no reviews, no marks and no files; all of that comes from your own uploads and entries. `atlas/seed_assets/` remains in the repository for the legacy/demo regression fixture (`init_db(run_library_seed=True)` in tests) and is not copied into a new installation.
+Older profiles created with the original personal dataset keep their seeded reviews, marks, submissions and library untouched. Fresh installations start with no reviews, no marks and no attempt history, but the Library is **preloaded with the bundled sources** in `atlas/seed_assets/` (the BTEC National Computing student book, the Unit 3 Revision Guide, official Unit 4 past papers, mark schemes, examiner reports and templates) so a new setup has something to start from. Personal submissions are not included. Existing profiles and libraries are never changed. Set `ATLAS_PRELOAD_SEED=0` to start with an empty Library instead; tests do this so their disposable servers stay empty.
 
 ---
 
@@ -523,7 +523,7 @@ atlas/
       pages.css           page/lab/review/PDF/exam-question/settings styles + responsive rules
     e2e/                  Playwright specs (setup, unit-tabs, library, exam-bank, checklists, restore, undo, flowchart-scroll)
     playwright.config.ts  chromium desktop, webkit phone (dark), firefox compact (reduced motion)
-  seed_assets/            bundled files used by the legacy/demo fixture (not copied on fresh installs)
+  seed_assets/            bundled sources preloaded into the Library on a fresh install (student book, revision guide, past papers; personal submissions excluded)
   scripts/start.py        cross-platform launcher (+ --preview isolation)
   scripts/start.sh        macOS/Linux entry point (delegates to start.py)
   scripts/dev.sh          Vite + uvicorn dev mode (macOS/Linux)

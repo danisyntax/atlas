@@ -1117,29 +1117,36 @@ def ingest_local_path(conn: sqlite3.Connection, path: Path, rel_path: str = "", 
 # ---------------------------------------------------------------------------
 
 def seed_library(conn: sqlite3.Connection) -> dict[str, int]:
-    """Ingest bundled official / student seed files once. They arrive pre-confirmed."""
+    """Ingest bundled sources once (top-level files and folder trees under seed_assets).
+
+    They arrive pre-confirmed: the reviewed sources are what a fresh setup starts from.
+    """
     ensure_dirs()
     summary = {"packs": 0, "files": 0, "duplicates": 0, "skipped": 0}
     if not SEED_ASSETS_DIR.exists():
         return summary
     existing_hashes = {row["sha256"] for row in conn.execute("SELECT sha256 FROM files").fetchall()}
     budget = {"remaining": MAX_EXTRACTED_BYTES}
-    for path in sorted(SEED_ASSETS_DIR.iterdir()):
-        if not path.is_file() or path.name.startswith(".") or _is_junk_filename(path.name):
+    for path in sorted(p for p in SEED_ASSETS_DIR.rglob("*") if p.is_file()):
+        rel = path.relative_to(SEED_ASSETS_DIR).as_posix()
+        parts = rel.split("/")
+        if any(part in ("__MACOSX", "") or part.startswith(".") for part in parts):
             continue
-        exists = conn.execute("SELECT id FROM source_packs WHERE name=? AND kind='seed'", (path.name,)).fetchone()
-        if exists:
+        if _is_junk_filename(path.name):
             continue
-        pack_id = create_pack(conn, path.name, kind="seed", source_kind="seed", original_filename=path.name)
+        rel_path = "seed/" + rel
+        if conn.execute("SELECT 1 FROM files WHERE rel_path=? LIMIT 1", (rel_path,)).fetchone():
+            continue
+        pack_id = create_pack(conn, rel, kind="seed", source_kind="seed", original_filename=path.name)
         data = path.read_bytes()
         outcome = ingest_bytes(
-            conn, pack_id=pack_id, name=path.name, rel_path="seed/" + path.name, data=data,
+            conn, pack_id=pack_id, name=path.name, rel_path=rel_path, data=data,
             source_kind="seed", sort_status="confirmed", existing_hashes=existing_hashes, extracted_budget=budget,
         )
         refresh_pack(conn, pack_id, status="ready")
         conn.execute(
             "UPDATE source_packs SET duplicate_count=?, skipped_count=?, note=? WHERE id=?",
-            (outcome.duplicates, outcome.skipped, " · ".join(outcome.notes[:3]) or "Preloaded seed pack — sorted and confirmed.", pack_id),
+            (outcome.duplicates, outcome.skipped, " · ".join(outcome.notes[:3]) or "Preloaded source — sorted and confirmed.", pack_id),
         )
         summary["packs"] += 1
         summary["files"] += len(outcome.added)
