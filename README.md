@@ -16,7 +16,7 @@ Atlas turns your notes, mocks, examiner reports and lessons into a focused revis
 
 ## Quick start
 
-**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.2.1](https://github.com/danisyntax/atlas/releases/tag/v1.2.1) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.2.1/atlas-v1.2.1-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.2.1/SHA256SUMS.txt)). The release is published from [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch); [`main`](https://github.com/danisyntax/atlas/tree/main) remains at v1.1.0.
+**New here?** Use the concise **[quick setup guide](QUICKSTART.md)** — it covers the source-ZIP download, macOS/Linux/Windows launch commands, safe preview mode, Docker and connecting a provider. **Latest release:** [Atlas v1.3.0](https://github.com/danisyntax/atlas/releases/tag/v1.3.0) ([source ZIP](https://github.com/danisyntax/atlas/releases/download/v1.3.0/atlas-v1.3.0-source.zip), [SHA-256 checksums](https://github.com/danisyntax/atlas/releases/download/v1.3.0/SHA256SUMS.txt)). The release is published from [`devbranch`](https://github.com/danisyntax/atlas/tree/devbranch); [`main`](https://github.com/danisyntax/atlas/tree/main) remains at v1.1.0.
 
 > **Security note:** Atlas is single-user and local-first with **no login or authentication**. Bind to `127.0.0.1` (the default) and never expose port `8000` directly to the public internet. Nothing leaves your computer except when you switch on AI or web features with your own credentials.
 
@@ -55,7 +55,16 @@ uv run --no-project --python 3.12 scripts/start.py --preview
 
 ---
 
-## What's new in v1.2.1
+## What's new in v1.3.0
+
+- **Whole-site Apple.com redesign:** new SF typography, generous whitespace, flat surfaces with hairline borders, pill buttons and inputs, a floating translucent sidebar, a glass top bar, a clean black hero for the next session (no purple gradients), quiet stat tiles and refined Learn, Practice, Grades, Review, Tutor, Library, Settings, HoldMyHand and Gantt screens. Light and dark mode both redone.
+- **Teaching, not repeating:** the pseudocode Watch walkthrough is now a two-pane lesson. Beside the pseudocode a teacher panel alternates **What this part does → The code → Line by line → Your turn → Worked example**, translating every loop, branch, input and calculation into plain English (e.g. `WHILE NOT validDates(checkIn, checkOut) OR checkOut <= checkIn OR nights(...) > 14` becomes three readable reasons the dates are rejected). Step controls follow the lesson blocks, not raw lines.
+- **Real-paper practice booklets:** Atlas practice booklets now render like Pearson BTEC papers — Myriad Pro, page frames, boxed section headings, marks/time headers, worked examples, tables and page footers — instead of stylised cards, clearly marked as Atlas-authored practice papers.
+- **Gantt Watch starts blank:** Watch mode opens on an empty Gantt chart and builds the plan step by step: calendar → first task → function points to effort → named engineer and rate → working days → labour and equipment cost → linked dependency → remaining work packages → milestone → forecast and budget conflict → exports.
+- **Skills installed:** `teacher-skill` (English) and `redesign-existing-projects` are installed under `~/.config/opencode/skills` and `.agents/skills`, and the Revision Guide Tutor skill now follows the Teacher Skill loop (understand → decide → teach one concept → manage → motivate).
+- **Small screens and reliability:** the responsive layout was rechecked at 390 px and 320 px with no horizontal overflow; all earlier undo/redo, four-port flowchart, booklet, offline Tutor and review fixes remain in place.
+
+### Also in v1.2.1
 
 - **Undo and redo that actually work:** the flowchart canvas and pseudocode editor respond to Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z and Ctrl+Y, with visible Undo/Redo buttons on the chart and editor; typing, pasting and new lines group sensibly, and plain text fields (test plan, PID, evaluation, annotations) undo/redo reliably too. The chart also supports Delete/Backspace and Escape.
 - **Four connection dots restored:** every flowchart shape shows four side dots in Guided and Exam. Drag from any dot to another shape for a live dashed preview that snaps to the nearest side and labels decision branches Yes/No automatically; a click on a dot then a shape gives a tap/touch fallback, and a simple click on two shapes still works. New shapes are placed clear of existing ones and the inspector, and the canvas zooms out if a shape would not fit.
