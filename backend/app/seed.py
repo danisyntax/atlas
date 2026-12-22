@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sqlite3
 from typing import Any
 
@@ -240,6 +241,11 @@ def seed_reviews(conn: sqlite3.Connection, refresh: bool = False) -> int:
     return created
 
 
+def _preload_sources_enabled() -> bool:
+    """Fresh setups preload the bundled sources in seed_assets unless explicitly disabled."""
+    return os.environ.get("ATLAS_PRELOAD_SEED", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 def init_db(run_library_seed: bool = False) -> dict[str, Any]:
     ensure_dirs()
     init_schema()
@@ -253,6 +259,10 @@ def init_db(run_library_seed: bool = False) -> dict[str, Any]:
         seed_settings(conn, demo, existing=bool(prev_version))
         if demo:
             seed_marks(conn)
+            result["library"] = seed_library(conn)
+        elif prev_version == 0 and _preload_sources_enabled() and not conn.execute("SELECT 1 FROM files LIMIT 1").fetchone():
+            # Fresh installation: come with the reviewed sources already in the Library so setup
+            # has something to start from. Existing profiles and libraries are never touched.
             result["library"] = seed_library(conn)
         # One-time migration: move genuine past-paper PDFs into the Exam papers section.
         if not get_setting(conn, "exam_papers_section_v1", False):

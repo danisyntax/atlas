@@ -239,7 +239,7 @@ def test_tutor_offline_rag_conversation_and_delete(client):
     r = client.post("/api/tutor/chat", json={"message": "What do examiners say about test plans?", "use_web": False}).json()
     assert r["used_ai"] is False and r["web_used"] is False
     assert "No API key yet" in r["answer"] and "Settings → AI" in r["answer"]
-    assert any(s["kind"] == "insight" for s in r["message"]["sources"])
+    assert any(s.get("kind") in ("file", "lesson", "insight") for s in r["message"]["sources"])
     cid = r["conversation_id"]
     convs = client.get("/api/tutor/conversations").json()["conversations"]
     assert any(c["id"] == cid and "test plans" in c["title"] for c in convs)

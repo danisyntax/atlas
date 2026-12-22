@@ -8,7 +8,8 @@ def test_seeded_review_payload_is_complete(client):
     assert [x["id"] for x in r["reviews"][:2]] == ["rev-u4-flowchart", "rev-u4-paper"]
     flow = r["reviews"][0]
     paper = r["reviews"][1]
-    assert flow["file"]["name"].startswith("activity1flowchart_")
+    # Personal submissions are no longer bundled as seed assets; the demo review may have no file.
+    assert flow["file"] is None or flow["file"]["name"].startswith("activity1flowchart_")
     assert paper["file"]["name"] == "Marks.pdf"
     assert len(flow["mistakes"]) == 5 and len(paper["mistakes"]) == 5
     assert flow["stats"]["marks_targeted"] == 3.0

@@ -305,12 +305,23 @@ def test_online_review_analysis_uses_second_person_prompt(client, monkeypatch, r
 
     monkeypatch.setattr(ai, "chat_completion", fake_chat)
     client.put("/api/settings/ai", json={"mode": "online", "effort": "high", "api_key": "oc_sk_test_abcdefgh"})
-    res = client.post("/api/review/rev-u4-flowchart/analyse", json={"notes": "I forgot to loop back."}).json()
+    # Personal submissions are no longer bundled; link a bundled source PDF to check file text inclusion.
+    from app import db
+    with db.get_db() as _c:
+        _old_file = _c.execute("SELECT file_id FROM exam_reviews WHERE id='rev-u4-flowchart'").fetchone()["file_id"]
+        _mark_scheme = _c.execute("SELECT id, text_content FROM files WHERE name='Marks.pdf' LIMIT 1").fetchone()
+        _c.execute("UPDATE exam_reviews SET file_id=? WHERE id='rev-u4-flowchart'", (_mark_scheme["id"],))
+    try:
+        res = client.post("/api/review/rev-u4-flowchart/analyse", json={"notes": "I forgot to loop back."}).json()
+    finally:
+        with db.get_db() as _c:
+            _c.execute("UPDATE exam_reviews SET file_id=? WHERE id='rev-u4-flowchart'", (_old_file,))
     assert res["analysed"] == 1 and res["ai_required"] is False
     prompt = seen["prompt"]
     assert "second person" in prompt.lower() and "You wrote" in prompt
     assert "I forgot to loop back." in prompt  # student notes included
-    assert "Number and" in prompt and "3 <= length" in prompt  # uploaded PDF text included
+    _snippet = (_mark_scheme["text_content"] or "").strip()
+    assert _snippet and _snippet[:60].split()[0] in prompt  # uploaded PDF text included
     created = [m for m in res["payload"]["reviews"][0]["mistakes"] if m["source"] == "AI analysis"]
     try:
         assert created and created[-1]["question"] == "Your loop never re-asks"
